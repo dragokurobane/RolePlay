@@ -21,7 +21,8 @@ async function init(){try{await reload();draw()}catch{}}
 init();
 
 function login(){$('#app').innerHTML=`<div class="card" style="max-width:360px;margin:12vh auto"><h2>เข้าสู่ระบบหลังบ้าน</h2>
- <label>ชื่อผู้ใช้</label><input id="u" autocomplete="username"><label>รหัสผ่าน</label><input id="pw" type="password" autocomplete="current-password" style="font-family:system-ui,sans-serif;letter-spacing:.12em"><label class="opt"><input type="checkbox" onchange="$('#pw').type=this.checked?'text':'password'">แสดงรหัสผ่าน</label>
+ <label>ชื่อผู้ใช้</label><input id="u" autocomplete="username">
+ <label>รหัสผ่าน</label><input id="pw" type="text" autocomplete="off" style="font-family:system-ui,sans-serif;color:#fff;-webkit-text-fill-color:#fff">
  <p id="er" class="bad"></p><button id="go">เข้าสู่ระบบ</button></div>`;
  const go=async()=>{const r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({user:$('#u').value,pass:$('#pw').value})});
   r.ok?init():$('#er').textContent='ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง'};

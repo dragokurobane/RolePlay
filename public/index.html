@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>สมัครโปรเจคโรลเพลย์</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Mitr:wght@400;500&family=Noto+Sans+Thai:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css"></head>
+<body><div class="wrap" id="app"></div>
+<script>
+const $=s=>document.querySelector(s),app=$('#app');
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const M=(a,f)=>a.map(f).join('');
+const api=(u,b)=>fetch(u,b&&{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}).then(r=>r.json());
+const ST={pending:'รอตรวจใบสมัคร',interview:'รอสัมภาษณ์',hold:'รอประกาศผล',passed:'ผ่านการคัดเลือก',waitlist:'อยู่ในรายชื่อสำรอง',failed:'ไม่ผ่านการคัดเลือก'};
+const fmt=t=>new Date(t).toLocaleString('th-TH',{timeZone:'Asia/Bangkok',dateStyle:'full',timeStyle:'short'});
+const back='<p><a href="#">← กลับหน้าแรก</a></p>';
+
+async function route(){const h=location.hash.slice(1).split('/');
+  if(h[0]=='p')return form(h[1]); if(h[0]=='s')return status(h[1]); return home();}
+addEventListener('hashchange',route);route();
+
+async function home(){
+  const d=await api('/api/projects');document.title=d.siteName;
+  const saved=JSON.parse(localStorage.getItem('codes')||'[]');
+  app.innerHTML=`<h1>${esc(d.siteName)}</h1><p class="mu">เลือกโปรเจคที่ต้องการสมัคร</p>
+  ${d.projects.length?M(d.projects,p=>`<div class="card"><h2>${esc(p.title)}</h2><p style="white-space:pre-wrap">${esc(p.description)}</p><a class="btn" href="#p/${p.id}">สมัครโปรเจคนี้</a></div>`):'<div class="card">ตอนนี้ยังไม่มีโปรเจคที่เปิดรับสมัคร</div>'}
+  <div class="card"><h3>ตรวจสอบสถานะ / จองคิวสัมภาษณ์</h3>
+  <div class="row"><div><input id="cd" placeholder="รหัสใบสมัคร 6 ตัว" aria-label="รหัสใบสมัคร"></div><button id="ck">ดูสถานะ</button></div>
+  ${saved.length?`<p class="mu">ใบสมัครของคุณ: ${M(saved,c=>`<a href="#s/${c}">${c}</a> `)}</p>`:''}</div>`;
+  $('#ck').onclick=()=>{const c=$('#cd').value.trim().toUpperCase();if(c)location.hash='s/'+c};
+}
+
+async function form(pid){
+  const d=await api('/api/projects'),p=d.projects.find(x=>x.id==pid);
+  if(!p){app.innerHTML=back+'<div class="card">โปรเจคนี้ปิดรับสมัครแล้ว</div>';return}
+  const inp=f=>{const n=`name="f_${f.id}"`,r=f.required?'required':'';
+    if(f.type=='textarea')return `<textarea ${n} ${r}></textarea>`;
+    if(f.type=='select')return `<select ${n} ${r}><option value="">เลือก...</option>${M(f.options,o=>`<option>${esc(o)}</option>`)}</select>`;
+    if(f.type=='radio'||f.type=='checkbox')return M(f.options,o=>`<label class="opt"><input type="${f.type}" ${n} value="${esc(o)}" ${f.type=='radio'&&f.required?'required':''}>${esc(o)}</label>`);
+    return `<input type="${f.type=='number'?'number':'text'}" ${n} ${r}>`};
+  app.innerHTML=`${back}<h1>${esc(p.title)}</h1><p class="mu" style="white-space:pre-wrap">${esc(p.description)}</p>
+  <form id="fm" class="card"><label>ชื่อที่ใช้เรียก *</label><input name="name" required maxlength="100">
+  <label>Discord (ชื่อผู้ใช้หรือ ID ตัวเลข) *</label><input name="discord" required maxlength="100">
+  ${M(p.fields,f=>`<label>${esc(f.label)}${f.required?' *':''}</label>${inp(f)}`)}
+  <p id="er" class="bad"></p><button>ส่งใบสมัคร</button></form>`;
+  $('#fm').onsubmit=async e=>{e.preventDefault();const fm=e.target,answers={};
+    for(const f of p.fields){const els=[...fm.querySelectorAll(`[name=f_${f.id}]`)];
+      answers[f.id]=f.type=='checkbox'?els.filter(x=>x.checked).map(x=>x.value).join(', '):f.type=='radio'?(els.find(x=>x.checked)||{}).value||'':els[0].value}
+    const r=await api('/api/apply',{projectId:p.id,name:fm.name.value,discord:fm.discord.value,answers});
+    if(r.error){$('#er').textContent=r.error;return}
+    const c=JSON.parse(localStorage.getItem('codes')||'[]');c.push(r.code);localStorage.setItem('codes',JSON.stringify(c));
+    location.hash='s/'+r.code;};
+}
+
+async function status(code){
+  const r=await fetch('/api/status/'+encodeURIComponent(code)).then(x=>x.json());
+  if(r.error){app.innerHTML=back+`<div class="card bad">${esc(r.error)}</div>`;return}
+  app.innerHTML=`${back}<h1>สวัสดี ${esc(r.name)}</h1>
+  <div class="card"><p class="mu">โปรเจค: ${esc(r.project)} · รหัสใบสมัคร <b>${esc(code.toUpperCase())}</b> (เก็บไว้เช็คสถานะ)</p>
+  <p>สถานะ: <span class="tag ${r.status}">${ST[r.status]}</span></p>
+  ${r.slotAt?`<p>นัดสัมภาษณ์ของคุณ: <b>${fmt(r.slotAt)}</b> (เวลาไทย)</p>`:''}
+  ${r.result?`<h3>ผลจากทีมงาน</h3><p style="white-space:pre-wrap">${esc(r.result)}</p>`:''}</div>
+  ${r.freeSlots.length?`<div class="card"><h3>${r.slotAt?'เปลี่ยนเวลาสัมภาษณ์':'เลือกเวลาสัมภาษณ์'}</h3><div class="row" id="sl">${M(r.freeSlots,s=>`<button class="g" data-id="${s.id}">${fmt(s.at)}</button>`)}</div><p id="er" class="bad"></p></div>`:''}`;
+  document.querySelectorAll('#sl button').forEach(b=>b.onclick=async()=>{
+    const x=await api('/api/book',{code,slotId:b.dataset.id});x.error?$('#er').textContent=x.error:status(code)});
+}
+</script></body></html>

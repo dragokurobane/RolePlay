@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>หลังบ้าน</title>
+<link href="https://fonts.googleapis.com/css2?family=Mitr:wght@400;500&family=Noto+Sans+Thai:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css"></head>
+<body><div class="wrap" id="app" style="max-width:1100px"></div><dialog id="dlg"></dialog>
+<script>
+const $=s=>document.querySelector(s),dlg=$('#dlg');
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const M=(a,f)=>a.map(f).join('');
+const ST={pending:'รอตรวจใบสมัคร',interview:'รอสัมภาษณ์',passed:'ผ่าน',waitlist:'สำรอง',failed:'ไม่ผ่าน'};
+const TY={text:'ข้อความสั้น',textarea:'ข้อความยาว',number:'ตัวเลข',select:'ดรอปดาวน์',radio:'เลือกข้อเดียว',checkbox:'เลือกได้หลายข้อ'};
+const fmt=t=>t?new Date(t).toLocaleString('th-TH',{timeZone:'Asia/Bangkok',dateStyle:'medium',timeStyle:'short'}):'-';
+const tot=a=>Object.values(a.scores||{}).reduce((x,y)=>x+(+y||0),0);
+const uid=()=>Math.random().toString(16).slice(2,10);
+let D,tab='apps',F={p:'',s:''};
+const call=async(u,m='GET',b)=>{const r=await fetch('/api/admin'+u,{method:m,headers:{'Content-Type':'application/json'},body:b&&JSON.stringify(b)});
+  if(r.status==401){login();throw 0}return r.json()};
+const reload=async()=>{D=await call('/data')};
+async function init(){try{await reload();draw()}catch{}}
+init();
+
+function login(){$('#app').innerHTML=`<div class="card" style="max-width:360px;margin:12vh auto"><h2>เข้าสู่ระบบหลังบ้าน</h2>
+ <label>ชื่อผู้ใช้</label><input id="u" autocomplete="username"><label>รหัสผ่าน</label><input id="pw" type="password" autocomplete="current-password">
+ <p id="er" class="bad"></p><button id="go">เข้าสู่ระบบ</button></div>`;
+ const go=async()=>{const r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({user:$('#u').value,pass:$('#pw').value})});
+  r.ok?init():$('#er').textContent='ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง'};
+ $('#go').onclick=go;$('#pw').onkeydown=e=>e.key=='Enter'&&go()}
+
+function draw(){
+  $('#app').innerHTML=`<div class="row" style="justify-content:space-between;align-items:center"><h1 style="flex:none">${esc(D.settings.siteName)} · หลังบ้าน</h1>
+  <div class="row" style="flex:none">${M([['apps','ผู้สมัคร'],['sched','ตารางสัมภาษณ์'],['proj','โปรเจค/ฟอร์ม'],['set','ตั้งค่า']],([k,v])=>`<button class="${tab==k?'':'g'}" data-t="${k}">${v}</button>`)}</div></div><div id="main"></div>`;
+  document.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{tab=b.dataset.t;draw()});
+  ({apps:vApps,sched:vSched,proj:vProj,set:vSet})[tab]();
+}
+const pname=id=>(D.projects.find(p=>p.id==id)||{}).title||'(ลบแล้ว)';
+
+function vApps(){
+  const L=D.apps.filter(a=>(!F.p||a.projectId==F.p)&&(!F.s||a.status==F.s)).sort((a,b)=>b.at-a.at);
+  $('#main').innerHTML=`<div class="row"><div><label>โปรเจค</label><select id="fp"><option value="">ทั้งหมด</option>${M(D.projects,p=>`<option value="${p.id}" ${F.p==p.id?'selected':''}>${esc(p.title)}</option>`)}</select></div>
+  <div><label>สถานะ</label><select id="fs"><option value="">ทั้งหมด</option>${M(Object.entries(ST),([k,v])=>`<option value="${k}" ${F.s==k?'selected':''}>${v}</option>`)}</select></div><button class="g" id="csv">ส่งออก CSV</button></div>
+  <div class="card" style="overflow:auto;margin-top:14px"><table><tr><th>สมัครเมื่อ</th><th>ชื่อ</th><th>Discord</th><th>โปรเจค</th><th>สถานะ</th><th>คะแนนรวม</th><th>นัดสัมภาษณ์</th></tr>
+  ${M(L,a=>{const sl=((D.projects.find(p=>p.id==a.projectId)||{}).slots||[]).find(s=>s.id==a.slotId);
+   return `<tr class="click" data-a="${a.id}"><td>${fmt(a.at)}</td><td>${esc(a.name)}</td><td>${esc(a.discord)}</td><td>${esc(pname(a.projectId))}</td><td><span class="tag ${a.status}">${ST[a.status]}</span></td><td>${tot(a)}</td><td>${fmt(sl&&sl.at)}</td></tr>`})}
+  </table>${L.length?'':'<p class="mu">ยังไม่มีใบสมัคร</p>'}</div>`;
+  $('#fp').onchange=e=>{F.p=e.target.value;vApps()};$('#fs').onchange=e=>{F.s=e.target.value;vApps()};
+  document.querySelectorAll('tr.click').forEach(r=>r.onclick=()=>openApp(r.dataset.a));
+  $('#csv').onclick=()=>{const q=s=>'"'+String(s??'').replace(/"/g,'""')+'"';
+    const rows=[['วันที่','รหัส','ชื่อ','Discord','โปรเจค','สถานะ','คะแนนรวม','คำตอบ']].concat(L.map(a=>{const p=D.projects.find(x=>x.id==a.projectId)||{fields:[]};
+      return [fmt(a.at),a.code,a.name,a.discord,pname(a.projectId),ST[a.status],tot(a),p.fields.map(f=>f.label+': '+(a.answers[f.id]||'')).join(' | ')]}));
+    const b=new Blob(['\ufeff'+rows.map(r=>r.map(q).join(',')).join('\n')],{type:'text/csv'});
+    const l=document.createElement('a');l.href=URL.createObjectURL(b);l.download='applicants.csv';l.click()};
+}
+
+function openApp(id){
+  const a=D.apps.find(x=>x.id==id),p=D.projects.find(x=>x.id==a.projectId)||{fields:[],criteria:[],slots:[]},sl=p.slots.find(x=>x.id==a.slotId);
+  dlg.innerHTML=`<h2>${esc(a.name)} <small class="mu">${esc(a.discord)}</small></h2>
+  <p class="mu">${esc(p.title)} · รหัส ${a.code} · นัดสัมภาษณ์: ${fmt(sl&&sl.at)}</p>
+  <div class="card">${M(p.fields,f=>`<b>${esc(f.label)}</b><div style="white-space:pre-wrap;margin-bottom:10px">${esc(a.answers[f.id]||'-')}</div>`)}</div>
+  ${p.criteria.length?`<h3>ให้คะแนน (0–10)</h3><div class="row">${M(p.criteria,(c,i)=>`<div><label>${esc(c)}</label><input type="number" min="0" max="10" step="0.5" data-c="${i}" value="${a.scores[c]??''}"></div>`)}</div>`:''}
+  <label>โน้ตภายใน (ผู้สมัครไม่เห็น)</label><textarea id="nt">${esc(a.notes)}</textarea>
+  <label>สถานะ</label><select id="st">${M(Object.entries(ST),([k,v])=>`<option value="${k}" ${a.status==k?'selected':''}>${v}</option>`)}</select>
+  <label>ข้อความผลสัมภาษณ์ (ถึงผู้สมัคร)</label><textarea id="rs">${esc(a.result)}</textarea>
+  <label class="opt"><input type="checkbox" id="pb" ${a.published?'checked':''}>แสดงผลนี้ให้ผู้สมัครเห็นในหน้าเช็คสถานะ</label>
+  <div class="row" style="margin-top:14px"><button id="sv">บันทึก</button><button class="g" id="ds">บันทึก + ส่งผลเข้า Discord</button><button class="g" id="cl">ปิด</button><button class="d" id="rm">ลบ</button></div><p id="msg"></p>`;
+  dlg.showModal();
+  const get=()=>({status:$('#st').value,notes:$('#nt').value,result:$('#rs').value,published:$('#pb').checked,
+    scores:Object.fromEntries([...dlg.querySelectorAll('[data-c]')].filter(i=>i.value!=='').map(i=>[p.criteria[i.dataset.c],+i.value]))});
+  $('#sv').onclick=async()=>{await call('/apps/'+id,'PATCH',get());await reload();dlg.close();draw()};
+  $('#ds').onclick=async()=>{const g=get();await call('/apps/'+id,'PATCH',g);const r=await call('/apps/'+id+'/discord','POST',{status:g.status,result:g.result});
+    $('#msg').textContent=r.sent?'ส่งเข้า Discord แล้ว':'ส่งไม่สำเร็จ — ตรวจ Webhook ในหน้าตั้งค่า';$('#msg').className=r.sent?'ok':'bad';await reload()};
+  $('#cl').onclick=()=>{dlg.close();draw()};
+  $('#rm').onclick=async()=>{if(confirm('ลบใบสมัครนี้ถาวร?')){await call('/apps/'+id,'DELETE');await reload();dlg.close();draw()}};
+}
+
+function vSched(){
+  const S=D.projects.flatMap(p=>p.slots.map(s=>({...s,p}))).sort((a,b)=>a.at-b.at);
+  $('#main').innerHTML=`<div class="card" style="overflow:auto"><table><tr><th>เวลา</th><th>โปรเจค</th><th>ผู้สมัคร</th><th>สถานะ</th></tr>
+  ${M(S,s=>{const a=D.apps.find(x=>x.id==s.appId);return `<tr class="${a?'click':''}" ${a?`data-a="${a.id}"`:''}><td>${fmt(s.at)}</td><td>${esc(s.p.title)}</td><td>${a?esc(a.name+' ('+a.discord+')'):'<span class="mu">ว่าง</span>'}</td><td>${a?`<span class="tag ${a.status}">${ST[a.status]}</span>`:''}</td></tr>`})}
+  </table>${S.length?'':'<p class="mu">ยังไม่มีคิว — เพิ่มได้ในหน้า "โปรเจค/ฟอร์ม"</p>'}</div>`;
+  document.querySelectorAll('tr.click').forEach(r=>r.onclick=()=>openApp(r.dataset.a));
+}
+
+function vProj(){
+  $('#main').innerHTML=`<button id="np">+ เพิ่มโปรเจค</button><div style="margin-top:14px">${M(D.projects,p=>`<div class="card row" style="align-items:center"><div><h3>${esc(p.title)} <span class="tag">${p.open?'เปิดรับสมัคร':'ปิดรับ'}</span></h3>
+  <span class="mu">${D.apps.filter(a=>a.projectId==p.id).length} ใบสมัคร · ${p.slots.length} คิว · ${p.fields.length} คำถาม</span></div><button class="g" data-e="${p.id}">แก้ไข / ตั้งค่าฟอร์ม</button></div>`)}</div>`;
+  $('#np').onclick=()=>editP();document.querySelectorAll('[data-e]').forEach(b=>b.onclick=()=>editP(b.dataset.e));
+}
+
+function editP(pid){
+  const P=structuredClone(D.projects.find(x=>x.id==pid)||{title:'',description:'',open:true,bookAny:false,webhook:'',criteria:['ความเข้าใจตัวละคร','การโรลเพลย์','ความรับผิดชอบ'],
+    fields:[{id:uid(),label:'ประสบการณ์โรลเพลย์',type:'textarea',required:true,options:[]}],slots:[]});
+  const sync=()=>{P.title=$('#pt').value;P.description=$('#pd').value;P.open=$('#po').checked;P.bookAny=$('#pk').checked;P.webhook=$('#pw').value;
+    P.criteria=$('#pc').value.split('\n').map(s=>s.trim()).filter(Boolean);
+    P.fields=[...dlg.querySelectorAll('.fr')].map(r=>({id:r.dataset.id,label:r.querySelector('.fl').value,type:r.querySelector('.ft').value,required:r.querySelector('.fq').checked,
+      options:r.querySelector('.fo').value.split('\n').map(s=>s.trim()).filter(Boolean)}))};
+  const paint=()=>{
+    dlg.innerHTML=`<h2>${P.id?'แก้ไขโปรเจค':'โปรเจคใหม่'}</h2>
+    <label>ชื่อโปรเจค</label><input id="pt" value="${esc(P.title)}"><label>คำอธิบาย</label><textarea id="pd">${esc(P.description)}</textarea>
+    <label class="opt"><input type="checkbox" id="po" ${P.open?'checked':''}>เปิดรับสมัคร</label>
+    <label class="opt"><input type="checkbox" id="pk" ${P.bookAny?'checked':''}>ให้จองคิวสัมภาษณ์ได้ทันทีหลังสมัคร (ไม่เลือก = ต้องให้แอดมินเปลี่ยนสถานะเป็น "รอสัมภาษณ์" ก่อน)</label>
+    <label>Discord Webhook ของโปรเจคนี้ (เว้นว่าง = ใช้ค่าหลักในหน้าตั้งค่า)</label><input id="pw" value="${esc(P.webhook)}">
+    <label>หัวข้อให้คะแนน (บรรทัดละ 1 ข้อ)</label><textarea id="pc" style="min-height:80px">${esc(P.criteria.join('\n'))}</textarea>
+    <h3 style="margin-top:20px">คำถามในฟอร์มสมัคร <small class="mu">(ชื่อ + Discord ถามให้อัตโนมัติ)</small></h3>
+    ${M(P.fields,(f,i)=>`<div class="card fr" data-id="${f.id}"><div class="row"><div style="flex:3"><label>คำถาม</label><input class="fl" value="${esc(f.label)}"></div>
+      <div><label>ประเภท</label><select class="ft">${M(Object.entries(TY),([k,v])=>`<option value="${k}" ${f.type==k?'selected':''}>${v}</option>`)}</select></div></div>
+      <label>ตัวเลือก (บรรทัดละ 1 ข้อ — ใช้กับดรอปดาวน์/เลือกข้อเดียว/หลายข้อ)</label><textarea class="fo" style="min-height:60px">${esc(f.options.join('\n'))}</textarea>
+      <div class="row" style="align-items:center"><label class="opt"><input type="checkbox" class="fq" ${f.required?'checked':''}>จำเป็นต้องตอบ</label>
+      <button class="g" data-mv="${i}:-1">↑</button><button class="g" data-mv="${i}:1">↓</button><button class="d" data-rm="${i}">ลบ</button></div></div>`)}
+    <button class="g" id="af">+ เพิ่มคำถาม</button>
+    <h3 style="margin-top:20px">คิวสัมภาษณ์</h3>
+    ${P.id?`<div class="row"><div><input type="datetime-local" id="sd"></div><button class="g" id="as">เพิ่มคิว</button></div>
+      <p>${M([...P.slots].sort((a,b)=>a.at-b.at),s=>{const a=D.apps.find(x=>x.id==s.appId);return `<span class="tag" style="margin:2px">${fmt(s.at)}${a?' · '+esc(a.name):''} <a href="#" data-ds="${s.id}" class="bad">✕</a></span> `})}</p>`
+      :'<p class="mu">บันทึกโปรเจคก่อน แล้วค่อยกลับมาเพิ่มคิว</p>'}
+    <div class="row" style="margin-top:18px"><button id="ps">บันทึก</button><button class="g" id="pc2">ยกเลิก</button>${P.id?'<button class="d" id="pdel">ลบโปรเจค</button>':''}</div>`;
+    dlg.querySelectorAll('[data-mv]').forEach(b=>b.onclick=()=>{sync();const[i,d]=b.dataset.mv.split(':').map(Number),j=i+d;if(P.fields[j]){[P.fields[i],P.fields[j]]=[P.fields[j],P.fields[i]];paint()}});
+    dlg.querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>{sync();P.fields.splice(+b.dataset.rm,1);paint()});
+    $('#af').onclick=()=>{sync();P.fields.push({id:uid(),label:'',type:'text',required:false,options:[]});paint()};
+    const refresh=async()=>{sync();await reload();P.slots=D.projects.find(x=>x.id==P.id).slots;paint()};
+    if(P.id){$('#as').onclick=async()=>{const v=$('#sd').value;if(v){await call(`/projects/${P.id}/slots`,'POST',{ats:[new Date(v).getTime()]});refresh()}};
+      dlg.querySelectorAll('[data-ds]').forEach(a=>a.onclick=async e=>{e.preventDefault();await call(`/projects/${P.id}/slots/${a.dataset.ds}`,'DELETE');refresh()});
+      $('#pdel').onclick=async()=>{if(confirm('ลบโปรเจคนี้พร้อมใบสมัครทั้งหมด?')){await call('/projects/'+P.id,'DELETE');await reload();dlg.close();draw()}}}
+    $('#ps').onclick=async()=>{sync();await call('/projects','POST',P);await reload();dlg.close();draw()};
+    $('#pc2').onclick=()=>dlg.close();
+  };
+  paint();dlg.showModal();
+}
+
+function vSet(){
+  const s=D.settings;
+  $('#main').innerHTML=`<div class="card"><label>ชื่อเว็บ</label><input id="sn" value="${esc(s.siteName)}">
+  <label>Discord Webhook หลัก (ใช้แจ้งใบสมัครใหม่ / จองคิว / ประกาศผล)</label><input id="sw" value="${esc(s.webhook)}" placeholder="https://discord.com/api/webhooks/...">
+  <p class="mu">Discord → ตั้งค่าช่อง → การเชื่อมต่อ → เว็บฮุค → สร้างเว็บฮุค → คัดลอก URL</p>
+  <div class="row"><button id="ss">บันทึก</button><button class="g" id="st2">ทดสอบส่ง</button></div><p id="msg"></p></div>
+  <div class="card"><a href="/" target="_blank">เปิดหน้าสมัคร (หน้าบ้าน) ↗</a></div>`;
+  const sv=()=>call('/settings','PUT',{siteName:$('#sn').value,webhook:$('#sw').value}).then(reload);
+  $('#ss').onclick=async()=>{await sv();$('#msg').textContent='บันทึกแล้ว';$('#msg').className='ok'};
+  $('#st2').onclick=async()=>{await sv();const r=await call('/test','POST');$('#msg').textContent=r.sent?'ส่งสำเร็จ':'ส่งไม่สำเร็จ ตรวจ URL อีกครั้ง';$('#msg').className=r.sent?'ok':'bad'};
+}
+</script></body></html>

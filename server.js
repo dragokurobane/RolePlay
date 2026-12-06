@@ -5,7 +5,7 @@ const app = express();
 app.use(express.json({ limit: '1mb' }));
 
 // ---------- storage: Postgres (DATABASE_URL) หรือไฟล์ data.json ตอนรันในเครื่อง ----------
-let db = { projects: [], apps: [], settings: { siteName: 'โปรเจคโรลเพลย์', webhook: '' } };
+let db = { projects: [], apps: [], settings: { siteName: 'AbyssProject', webhook: '' } };
 const FILE = path.join(__dirname, 'data.json');
 let pool = null, chain = Promise.resolve();
 async function load() {
@@ -113,7 +113,7 @@ app.post('/api/login', async (q, s) => {
 const A = express.Router();
 A.use(auth);
 A.get('/data', (q, s) => s.json(db));
-A.put('/settings', async (q, s) => { db.settings = { siteName: String(q.body.siteName || '').slice(0, 80) || 'โปรเจคโรลเพลย์', webhook: String(q.body.webhook || '') }; await save(); s.json({ ok: 1 }); });
+A.put('/settings', async (q, s) => { db.settings = { siteName: String(q.body.siteName || '').slice(0, 80) || 'AbyssProject', webhook: String(q.body.webhook || '') }; await save(); s.json({ ok: 1 }); });
 A.post('/test', async (q, s) => s.json({ sent: await hook(db.settings.webhook, { content: '✅ ทดสอบ webhook จากหลังบ้านสำเร็จ' }) }));
 A.post('/projects', async (q, s) => {
   const b = q.body; let p = db.projects.find(x => x.id === b.id);

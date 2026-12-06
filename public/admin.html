@@ -19,6 +19,12 @@ const call=async(u,m='GET',b)=>{const r=await fetch('/api/admin'+u,{method:m,hea
 const reload=async()=>{D=await call('/data')};
 async function init(){try{await reload();draw()}catch{}}
 init();
+// รีเฟรชข้อมูลอัตโนมัติทุก 8 วินาที (เฉพาะแท็บผู้สมัคร/ตารางสัมภาษณ์ และตอนไม่ได้เปิดหน้าต่างแก้ไขหรือกำลังพิมพ์)
+setInterval(async()=>{
+  if(!D||document.hidden||dlg.open||!['apps','sched'].includes(tab))return;
+  if(/INPUT|TEXTAREA/.test(document.activeElement.tagName))return;
+  try{const n=await call('/data');if(JSON.stringify(n)!==JSON.stringify(D)){D=n;draw()}}catch{}
+},8000);
 
 function login(){$('#app').innerHTML=`<div class="card" style="max-width:360px;margin:12vh auto"><h2>เข้าสู่ระบบหลังบ้าน</h2>
  <label>ชื่อผู้ใช้</label><input id="u" autocomplete="username"><label>รหัสผ่าน</label><input id="pw" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" style="-webkit-text-security:disc;color:#fff;-webkit-text-fill-color:#fff;font-family:system-ui,sans-serif"><label class="opt"><input type="checkbox" onchange="$('#pw').style.webkitTextSecurity=this.checked?'none':'disc'">แสดงรหัสผ่าน</label>
@@ -28,8 +34,8 @@ function login(){$('#app').innerHTML=`<div class="card" style="max-width:360px;m
  $('#go').onclick=go;$('#pw').onkeydown=e=>{if(e.key=='Enter')go()}}
 
 function draw(){
-  $('#app').innerHTML=`<div class="row" style="justify-content:space-between;align-items:center"><h1 style="flex:none">${esc(D.settings.siteName)} · หลังบ้าน</h1>
-  <div class="row" style="flex:none">${M([['apps','ผู้สมัคร'],['sched','ตารางสัมภาษณ์'],['proj','โปรเจค/ฟอร์ม'],['set','ตั้งค่า']],([k,v])=>`<button class="${tab==k?'':'g'}" data-t="${k}">${v}</button>`)}</div></div><div id="main"></div>`;
+  $('#app').innerHTML=`<div class="hdr"><h1>${esc(D.settings.siteName)} · หลังบ้าน</h1>
+  <div class="tabs">${M([['apps','ผู้สมัคร'],['sched','ตารางสัมภาษณ์'],['proj','โปรเจค/ฟอร์ม'],['set','ตั้งค่า']],([k,v])=>`<button class="${tab==k?'':'g'}" data-t="${k}">${v}</button>`)}</div></div><div id="main"></div>`;
   document.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{tab=b.dataset.t;draw()});
   ({apps:vApps,sched:vSched,proj:vProj,set:vSet})[tab]();
 }
@@ -39,9 +45,9 @@ function vApps(){
   const L=D.apps.filter(a=>(!F.p||a.projectId==F.p)&&(!F.s||a.status==F.s)).sort((a,b)=>b.at-a.at);
   $('#main').innerHTML=`<div class="row"><div><label>โปรเจค</label><select id="fp"><option value="">ทั้งหมด</option>${M(D.projects,p=>`<option value="${p.id}" ${F.p==p.id?'selected':''}>${esc(p.title)}</option>`)}</select></div>
   <div><label>สถานะ</label><select id="fs"><option value="">ทั้งหมด</option>${M(Object.entries(ST),([k,v])=>`<option value="${k}" ${F.s==k?'selected':''}>${v}</option>`)}</select></div><button class="g" id="csv">ส่งออก CSV</button></div>
-  <div class="card" style="overflow:auto;margin-top:14px"><table><tr><th>สมัครเมื่อ</th><th>ชื่อ</th><th>Discord</th><th>โปรเจค</th><th>สถานะ</th><th>คะแนนรวม</th><th>นัดสัมภาษณ์</th></tr>
+  <div class="card" style="overflow:auto;margin-top:14px"><table><tr><th class="hm">สมัครเมื่อ</th><th>ชื่อ</th><th class="hm">Discord</th><th>โปรเจค</th><th>สถานะ</th><th>คะแนนรวม</th><th>นัดสัมภาษณ์</th></tr>
   ${M(L,a=>{const sl=((D.projects.find(p=>p.id==a.projectId)||{}).slots||[]).find(s=>s.id==a.slotId);
-   return `<tr class="click" data-a="${a.id}"><td>${fmt(a.at)}</td><td>${esc(a.name)}</td><td>${esc(a.discord)}</td><td>${esc(pname(a.projectId))}</td><td><span class="tag ${a.status}">${ST[a.status]}</span></td><td>${tot(a)}</td><td>${fmt(sl&&sl.at)}</td></tr>`})}
+   return `<tr class="click" data-a="${a.id}"><td class="hm">${fmt(a.at)}</td><td>${esc(a.name)}<div class="mu only-m">${esc(a.discord)}</div></td><td class="hm">${esc(a.discord)}</td><td>${esc(pname(a.projectId))}</td><td><span class="tag ${a.status}">${ST[a.status]}</span></td><td>${tot(a)}</td><td>${fmt(sl&&sl.at)}</td></tr>`})}
   </table>${L.length?'':'<p class="mu">ยังไม่มีใบสมัคร</p>'}</div>`;
   $('#fp').onchange=e=>{F.p=e.target.value;vApps()};$('#fs').onchange=e=>{F.s=e.target.value;vApps()};
   document.querySelectorAll('tr.click').forEach(r=>r.onclick=()=>openApp(r.dataset.a));
@@ -90,21 +96,25 @@ function vProj(){
 function editP(pid){
   const P=structuredClone(D.projects.find(x=>x.id==pid)||{title:'',description:'',open:true,bookAny:false,webhook:'',criteria:['ความเข้าใจตัวละคร','การโรลเพลย์','ความรับผิดชอบ'],
     fields:[{id:uid(),label:'ประสบการณ์โรลเพลย์',type:'textarea',required:true,options:[]}],slots:[]});
-  const sync=()=>{P.title=$('#pt').value;P.description=$('#pd').value;P.open=$('#po').checked;P.bookAny=$('#pk').checked;P.webhook=$('#pw').value;
+  const sync=()=>{P.title=$('#pt').value;P.description=$('#pd').value;P.open=$('#po').checked;P.bookAny=$('#pk').checked;P.webhook=$('#pw').value;P.hooks={apply:$('#pwa').value,book:$('#pwb').value,result:$('#pwr').value};
     P.criteria=$('#pc').value.split('\n').map(s=>s.trim()).filter(Boolean);
     P.fields=[...dlg.querySelectorAll('.fr')].map(r=>({id:r.dataset.id,label:r.querySelector('.fl').value,type:r.querySelector('.ft').value,required:r.querySelector('.fq').checked,
-      options:r.querySelector('.fo').value.split('\n').map(s=>s.trim()).filter(Boolean)}))};
+      options:[...r.querySelectorAll('.fo-i')].map(x=>x.value)}))};
+  const OT=['select','radio','checkbox'];
+  const OPT=(f,i)=>OT.includes(f.type)?`<label>ตัวเลือก</label>${M(f.options.length?f.options:[''],(o,j)=>`<div class="optrow"><input class="fo-i" value="${esc(o)}" placeholder="ตัวเลือกที่ ${j+1}" aria-label="ตัวเลือกที่ ${j+1}"><button class="g" data-ro="${i}:${j}" aria-label="ลบตัวเลือกที่ ${j+1}">✕</button></div>`)}<button class="g" data-ao="${i}">+ เพิ่มตัวเลือก</button>`:'';
   const paint=()=>{
     dlg.innerHTML=`<h2>${P.id?'แก้ไขโปรเจค':'โปรเจคใหม่'}</h2>
     <label>ชื่อโปรเจค</label><input id="pt" value="${esc(P.title)}"><label>คำอธิบาย</label><textarea id="pd">${esc(P.description)}</textarea>
     <label class="opt"><input type="checkbox" id="po" ${P.open?'checked':''}>เปิดรับสมัคร</label>
     <label class="opt"><input type="checkbox" id="pk" ${P.bookAny?'checked':''}>ให้จองคิวสัมภาษณ์ได้ทันทีหลังสมัคร (ไม่เลือก = ต้องให้แอดมินเปลี่ยนสถานะเป็น "รอสัมภาษณ์" ก่อน)</label>
-    <label>Discord Webhook ของโปรเจคนี้ (เว้นว่าง = ใช้ค่าหลักในหน้าตั้งค่า)</label><input id="pw" value="${esc(P.webhook)}">
+    <label>Discord Webhook ของโปรเจคนี้ — ใช้กับทุกเหตุการณ์ (เว้นว่าง = ใช้ค่าในหน้าตั้งค่า)</label><input id="pw" value="${esc(P.webhook)}">
+    <div class="row"><div><label>เฉพาะ: ใบสมัครใหม่</label><input id="pwa" value="${esc((P.hooks||{}).apply||'')}"></div><div><label>เฉพาะ: จองคิว</label><input id="pwb" value="${esc((P.hooks||{}).book||'')}"></div><div><label>เฉพาะ: ประกาศผล</label><input id="pwr" value="${esc((P.hooks||{}).result||'')}"></div></div>
+    <p class="mu">ช่องเฉพาะเหตุการณ์เว้นว่างได้ จะใช้ช่องด้านบนหรือค่าในหน้าตั้งค่าแทน</p>
     <label>หัวข้อให้คะแนน (บรรทัดละ 1 ข้อ)</label><textarea id="pc" style="min-height:80px">${esc(P.criteria.join('\n'))}</textarea>
     <h3 style="margin-top:20px">คำถามในฟอร์มสมัคร <small class="mu">(ชื่อ + Discord ถามให้อัตโนมัติ)</small></h3>
     ${M(P.fields,(f,i)=>`<div class="card fr" data-id="${f.id}"><div class="row"><div style="flex:3"><label>คำถาม</label><input class="fl" value="${esc(f.label)}"></div>
       <div><label>ประเภท</label><select class="ft">${M(Object.entries(TY),([k,v])=>`<option value="${k}" ${f.type==k?'selected':''}>${v}</option>`)}</select></div></div>
-      <label>ตัวเลือก (บรรทัดละ 1 ข้อ — ใช้กับดรอปดาวน์/เลือกข้อเดียว/หลายข้อ)</label><textarea class="fo" style="min-height:60px">${esc(f.options.join('\n'))}</textarea>
+      ${OPT(f,i)}
       <div class="row" style="align-items:center"><label class="opt"><input type="checkbox" class="fq" ${f.required?'checked':''}>จำเป็นต้องตอบ</label>
       <button class="g" data-mv="${i}:-1">↑</button><button class="g" data-mv="${i}:1">↓</button><button class="d" data-rm="${i}">ลบ</button></div></div>`)}
     <button class="g" id="af">+ เพิ่มคำถาม</button>
@@ -112,29 +122,42 @@ function editP(pid){
     ${P.id?`<div class="row"><div><input type="datetime-local" id="sd"></div><button class="g" id="as">เพิ่มคิว</button></div>
       <p>${M([...P.slots].sort((a,b)=>a.at-b.at),s=>{const a=D.apps.find(x=>x.id==s.appId);return `<span class="tag" style="margin:2px">${fmt(s.at)}${a?' · '+esc(a.name):''} <a href="#" data-ds="${s.id}" class="bad">✕</a></span> `})}</p>`
       :'<p class="mu">บันทึกโปรเจคก่อน แล้วค่อยกลับมาเพิ่มคิว</p>'}
-    <div class="row" style="margin-top:18px"><button id="ps">บันทึก</button><button class="g" id="pc2">ยกเลิก</button>${P.id?'<button class="d" id="pdel">ลบโปรเจค</button>':''}</div>`;
+    <p id="pe" class="bad"></p><div class="row" style="margin-top:8px"><button id="ps">บันทึก</button><button class="g" id="pc2">ยกเลิก</button>${P.id?'<button class="d" id="pdel">ลบโปรเจค</button>':''}</div>`;
     dlg.querySelectorAll('[data-mv]').forEach(b=>b.onclick=()=>{sync();const[i,d]=b.dataset.mv.split(':').map(Number),j=i+d;if(P.fields[j]){[P.fields[i],P.fields[j]]=[P.fields[j],P.fields[i]];paint()}});
     dlg.querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>{sync();P.fields.splice(+b.dataset.rm,1);paint()});
+    dlg.querySelectorAll('.ft').forEach(x=>x.onchange=()=>{sync();paint()});
+    dlg.querySelectorAll('[data-ao]').forEach(b=>b.onclick=()=>{sync();const i=+b.dataset.ao;P.fields[i].options.push('');paint();const r=dlg.querySelectorAll('.fr')[i].querySelectorAll('.fo-i');r[r.length-1].focus()});
+    dlg.querySelectorAll('[data-ro]').forEach(b=>b.onclick=()=>{sync();const[i,j]=b.dataset.ro.split(':').map(Number);P.fields[i].options.splice(j,1);paint()});
+    dlg.querySelectorAll('.fo-i').forEach(x=>x.onkeydown=e=>{if(e.key=='Enter'){e.preventDefault();x.closest('.fr').querySelector('[data-ao]').click()}});
     $('#af').onclick=()=>{sync();P.fields.push({id:uid(),label:'',type:'text',required:false,options:[]});paint()};
     const refresh=async()=>{sync();await reload();P.slots=D.projects.find(x=>x.id==P.id).slots;paint()};
     if(P.id){$('#as').onclick=async()=>{const v=$('#sd').value;if(v){await call(`/projects/${P.id}/slots`,'POST',{ats:[new Date(v).getTime()]});refresh()}};
       dlg.querySelectorAll('[data-ds]').forEach(a=>a.onclick=async e=>{e.preventDefault();await call(`/projects/${P.id}/slots/${a.dataset.ds}`,'DELETE');refresh()});
       $('#pdel').onclick=async()=>{if(confirm('ลบโปรเจคนี้พร้อมใบสมัครทั้งหมด?')){await call('/projects/'+P.id,'DELETE');await reload();dlg.close();draw()}}}
-    $('#ps').onclick=async()=>{sync();await call('/projects','POST',P);await reload();dlg.close();draw()};
+    $('#ps').onclick=async()=>{sync();
+      P.fields.forEach(f=>{f.options=OT.includes(f.type)?f.options.map(o=>o.trim()).filter(Boolean):[]});
+      const err=!P.title.trim()?'กรุณาใส่ชื่อโปรเจค':P.fields.some(f=>!f.label.trim())?'ทุกคำถามต้องมีข้อความคำถาม':P.fields.some(f=>OT.includes(f.type)&&!f.options.length)?'คำถามแบบเลือกต้องมีตัวเลือกอย่างน้อย 1 ข้อ':'';
+      if(err){$('#pe').textContent=err;return}
+      await call('/projects','POST',P);await reload();dlg.close();draw()};
     $('#pc2').onclick=()=>dlg.close();
   };
   paint();dlg.showModal();
 }
 
 function vSet(){
-  const s=D.settings;
+  const s=D.settings,h=s.hooks||{};
+  const W=[['wa','📝 แจ้งใบสมัครใหม่',h.apply],['wb','📅 แจ้งการจองคิว',h.book],['wr','🏁 ประกาศผล (ส่งตอนกดปุ่มในหน้าใบสมัคร)',h.result]];
   $('#main').innerHTML=`<div class="card"><label>ชื่อเว็บ</label><input id="sn" value="${esc(s.siteName)}">
-  <label>Discord Webhook หลัก (ใช้แจ้งใบสมัครใหม่ / จองคิว / ประกาศผล)</label><input id="sw" value="${esc(s.webhook)}" placeholder="https://discord.com/api/webhooks/...">
-  <p class="mu">Discord → ตั้งค่าช่อง → การเชื่อมต่อ → เว็บฮุค → สร้างเว็บฮุค → คัดลอก URL</p>
-  <div class="row"><button id="ss">บันทึก</button><button class="g" id="st2">ทดสอบส่ง</button></div><p id="msg"></p></div>
+  <h3 style="margin-top:20px">Discord Webhook</h3>
+  <p class="mu">ช่องของเหตุการณ์ไหนว่าง จะใช้ Webhook หลักแทน ถ้าหลักก็ว่างจะไม่ส่งเลย</p>
+  <label>Webhook หลัก</label><div class="row"><div><input id="sw" value="${esc(s.webhook)}" placeholder="https://discord.com/api/webhooks/..."></div><button class="g" data-test="sw">ทดสอบ</button></div>
+  ${M(W,([id,l,v])=>`<label>${l}</label><div class="row"><div><input id="${id}" value="${esc(v||'')}" placeholder="เว้นว่าง = ใช้ Webhook หลัก"></div><button class="g" data-test="${id}">ทดสอบ</button></div>`)}
+  <p class="mu">Discord → ตั้งค่าช่อง → การเชื่อมต่อ → เว็บฮุค → สร้างเว็บฮุค → คัดลอก URL (สร้างแยกกันคนละช่องได้)</p>
+  <button id="ss">บันทึก</button><p id="msg"></p></div>
   <div class="card"><a href="/" target="_blank">เปิดหน้าสมัคร (หน้าบ้าน) ↗</a></div>`;
-  const sv=()=>call('/settings','PUT',{siteName:$('#sn').value,webhook:$('#sw').value}).then(reload);
-  $('#ss').onclick=async()=>{await sv();$('#msg').textContent='บันทึกแล้ว';$('#msg').className='ok'};
-  $('#st2').onclick=async()=>{await sv();const r=await call('/test','POST');$('#msg').textContent=r.sent?'ส่งสำเร็จ':'ส่งไม่สำเร็จ ตรวจ URL อีกครั้ง';$('#msg').className=r.sent?'ok':'bad'};
+  $('#ss').onclick=async()=>{await call('/settings','PUT',{siteName:$('#sn').value,webhook:$('#sw').value,hooks:{apply:$('#wa').value,book:$('#wb').value,result:$('#wr').value}});await reload();$('#msg').textContent='บันทึกแล้ว';$('#msg').className='ok'};
+  document.querySelectorAll('[data-test]').forEach(b=>b.onclick=async()=>{const u=$('#'+b.dataset.test).value.trim();
+    if(!u){$('#msg').textContent='ช่องนี้ยังว่าง';$('#msg').className='bad';return}
+    const r=await call('/test','POST',{url:u});$('#msg').textContent=r.sent?'ส่งทดสอบสำเร็จ':'ส่งไม่สำเร็จ ตรวจ URL อีกครั้ง';$('#msg').className=r.sent?'ok':'bad'});
 }
 </script></body></html>

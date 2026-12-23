@@ -36,3 +36,6 @@ dialog{max-width:none;max-height:90vh;max-height:90dvh;overflow:auto}
   th,td{padding:8px 6px}
   dialog{width:100vw;height:100vh;height:100dvh;max-height:none;border:0;border-radius:0;padding:14px;margin:0}
 }
+summary{cursor:pointer;font-weight:600;padding:2px 0}details[open]>summary{margin-bottom:8px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0}.chips small{display:block;font-weight:400;font-size:.75rem}
+button.sm{padding:3px 10px;font-size:.85rem}[hidden]{display:none!important}input{color-scheme:dark}

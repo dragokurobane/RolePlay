@@ -23,9 +23,9 @@ async function home(){
   const saved=JSON.parse(localStorage.getItem('codes')||'[]');
   app.innerHTML=`<h1>${esc(d.siteName)}</h1><p class="mu">เลือกโปรเจคที่ต้องการสมัคร</p>
   ${d.projects.length?M(d.projects,p=>`<div class="card"><h2>${esc(p.title)}</h2><p style="white-space:pre-wrap">${esc(p.description)}</p><a class="btn" href="#p/${p.id}">สมัครโปรเจคนี้</a></div>`):'<div class="card">ตอนนี้ยังไม่มีโปรเจคที่เปิดรับสมัคร</div>'}
-  <div class="card"><h3>ตรวจสอบสถานะ / จองคิวสัมภาษณ์</h3>
+  <details class="card" ${saved.length?'open':''}><summary>สมัครแล้ว? ตรวจสถานะ / จองคิว</summary>
   <div class="row"><div><input id="cd" placeholder="รหัสใบสมัคร 6 ตัว" aria-label="รหัสใบสมัคร"></div><button id="ck">ดูสถานะ</button></div>
-  ${saved.length?`<p class="mu">ใบสมัครของคุณ: ${M(saved,c=>`<a href="#s/${c}">${c}</a> `)}</p>`:''}</div>`;
+  ${saved.length?`<p class="mu">ใบสมัครของคุณ: ${M(saved,c=>`<a href="#s/${c}">${c}</a> `)}</p>`:''}</details>`;
   $('#ck').onclick=()=>{const c=$('#cd').value.trim().toUpperCase();if(c)location.hash='s/'+c};
 }
 
@@ -59,8 +59,23 @@ async function status(code){
   <p>สถานะ: <span class="tag ${r.status}">${ST[r.status]}</span></p>
   ${r.slotAt?`<p>นัดสัมภาษณ์ของคุณ: <b>${fmt(r.slotAt)}</b> (เวลาไทย)</p>`:''}
   ${r.result?`<h3>ผลจากทีมงาน</h3><p style="white-space:pre-wrap">${esc(r.result)}</p>`:''}</div>
-  ${r.freeSlots.length?`<div class="card"><h3>${r.slotAt?'เปลี่ยนเวลาสัมภาษณ์':'เลือกเวลาสัมภาษณ์'}</h3><div class="row" id="sl">${M(r.freeSlots,s=>`<button class="g" data-id="${s.id}">${fmt(s.at)}</button>`)}</div><p id="er" class="bad"></p></div>`:''}`;
-  document.querySelectorAll('#sl button').forEach(b=>b.onclick=async()=>{
-    const x=await api('/api/book',{code,slotId:b.dataset.id});x.error?$('#er').textContent=x.error:status(code)});
+  <div id="bk"></div>`;
+  if(r.booking)booking(code,r);
+}
+
+function booking(code,r){
+  const b=r.booking,box=$('#bk');
+  const day=d=>new Date(d+'T12:00+07:00').toLocaleDateString('th-TH',{timeZone:'Asia/Bangkok',weekday:'short',day:'numeric',month:'short'});
+  if(b.closed){box.innerHTML=`<div class="card mu">${esc(b.closed)}</div>`;return}
+  if(r.slotAt){box.innerHTML='<button class="g">เปลี่ยนเวลาสัมภาษณ์</button>';box.firstChild.onclick=()=>booking(code,{...r,slotAt:null});return}
+  box.innerHTML=`<div class="card"><h3>เลือกวันสัมภาษณ์</h3><div class="chips">${M(b.days,x=>`<button class="g" data-d="${x.d}">${day(x.d)}<small>ว่าง ${x.left}</small></button>`)}</div>
+  <div id="tm" hidden><label for="t">เวลาที่สะดวก (${b.start}–${b.end} น. เวลาไทย)</label><input type="time" id="t" min="${b.start}" max="${b.end}"><p class="mu" id="tk"></p><button id="ok">ยืนยันจองคิว</button></div><p id="er" class="bad" role="alert"></p></div>`;
+  let date;
+  box.querySelectorAll('[data-d]').forEach(c=>c.onclick=()=>{date=c.dataset.d;$('#er').textContent='';$('#tm').hidden=false;
+    box.querySelectorAll('[data-d]').forEach(x=>x.classList.toggle('g',x!==c));
+    const t=b.days.find(x=>x.d==date).taken;
+    $('#tk').textContent=t.length?`มีคนจองแล้ว: ${t.join(', ')}${b.mins?` (ต้องห่างกัน ${b.mins} นาที)`:''}`:''});
+  $('#ok').onclick=async()=>{const time=$('#t').value;if(!time){$('#er').textContent='กรุณาใส่เวลา';return}
+    const x=await api('/api/book',{code,date,time});x.error?$('#er').textContent=x.error:status(code)};
 }
 </script></body></html>

@@ -21,7 +21,7 @@ const pages = items => Array.from({ length: Math.ceil(items.length / 5) || 1 }, 
 const submitted = i => Object.fromEntries(i.data.components.map(x => x.component || x.components[0]).map(f => [f.custom_id, f.values ?? f.value]));
 
 // ตอบแบบเห็นคนเดียว: ถ้ากดจากข้อความที่เห็นคนเดียวอยู่แล้วให้แก้ข้อความเดิม
-const say = (i, content, components = []) => ({ type: i.message?.flags & 64 ? 7 : 4, data: { content: cut(content, 2000), components, flags: 64, allowed_mentions: { parse: [] } } });
+const say = (i, content, components = []) => ({ type: i.message?.flags & 64 ? 7 : 4, data: { content: cut(content, 2000), components, embeds: [], flags: 64, allowed_mentions: { parse: [] } } });
 
 export async function verify(publicKey, headers, body) {
   const sig = headers.get('x-signature-ed25519'), time = headers.get('x-signature-timestamp');
@@ -33,9 +33,10 @@ export async function verify(publicKey, headers, body) {
 }
 
 async function rest(token, method, path, body) {
+  const form = body instanceof FormData;
   const r = await fetch(API + path, {
-    method, body: body && JSON.stringify(body), signal: AbortSignal.timeout(5000),
-    headers: { Authorization: 'Bot ' + token, 'Content-Type': 'application/json', 'User-Agent': 'DiscordBot (rp-recruit, 1.0)' }
+    method, body: form ? body : body && JSON.stringify(body), signal: AbortSignal.timeout(10000),
+    headers: { Authorization: 'Bot ' + token, 'User-Agent': 'DiscordBot (rp-recruit, 1.0)', ...(!form && { 'Content-Type': 'application/json' }) }
   });
   if (!r.ok) throw new Error(`discord ${method} ${path} ${r.status} ${await r.text()}`);
   return r.json();
@@ -43,9 +44,11 @@ async function rest(token, method, path, body) {
 
 export const register = (token, appId, guildId) => rest(token, 'PUT', `/applications/${appId}/guilds/${guildId}/commands`, [
   {
-    name: 'panel', description: 'โพสต์ข้อความพร้อมปุ่มในห้องนี้', default_member_permissions: '32', options: [
-      { type: 3, name: 'type', description: 'ชุดปุ่ม', choices: [{ name: 'รับสมัคร (ทุกคนกดได้)', value: 'apply' }, { name: 'ทีมงาน', value: 'staff' }] },
-      { type: 3, name: 'message', description: 'ข้อความเหนือปุ่ม (ไม่ใส่ก็ได้)', max_length: 1800 }]
+    name: 'panel', description: 'ออกแบบข้อความการ์ด แล้วส่งไปห้องที่เลือก', default_member_permissions: '32', options: [
+      { type: 7, name: 'channel', description: 'ห้องที่จะแสดง', required: true, channel_types: [0, 5] },
+      { type: 3, name: 'buttons', description: 'ปุ่มใต้ข้อความ (ไม่เลือก = ไม่มีปุ่ม)', choices: [{ name: 'ไม่มีปุ่ม', value: 'none' }, { name: 'รับสมัคร', value: 'apply' }, { name: 'ทีมงาน', value: 'staff' }] },
+      { type: 6, name: 'user', description: 'สมาชิกที่จะใส่แทน {user} ในข้อความ' },
+      { type: 11, name: 'image', description: 'แนบรูปใต้ข้อความ' }]
   },
   { name: 'admin', description: 'เมนูทีมงาน: ให้คะแนน ตั้งห้องแจ้งเตือน เปิดหลังบ้าน' }
 ]);
@@ -63,24 +66,110 @@ export async function handle(i, c) {
 
   if (i.type === 2) {
     if (i.data.name === 'admin') return staff ? say(i, '**เมนูทีมงาน**', staffButtons(c.origin)) : say(i, 'เมนูนี้สำหรับทีมงานเท่านั้น');
-    if (!manager) return say(i, 'ต้องมีสิทธิ์ Manage Server');
-    const args = Object.fromEntries((i.data.options || []).map(o => [o.name, o.value]));
-    const team = args.type === 'staff';
-    return {
-      type: 4, data: {
-        allowed_mentions: { parse: [] },
-        content: args.message || (team ? `**เมนูทีมงาน ${db.settings.siteName}**` : `**รับสมัคร ${db.settings.siteName}**\nกดปุ่มด้านล่างเพื่อสมัครหรือเช็คสถานะ`),
-        components: team ? staffButtons(c.origin) : [row(btn('ap:list', '📩 สมัครในดิส', 1), btn('ap:my', '📋 ใบสมัครของฉัน'), link(c.origin + '/', 'เข้าเว็บสมัคร'))]
-      }
-    };
+    return manager ? startCard(i, c) : say(i, 'ต้องมีสิทธิ์ Manage Server');
   }
 
   const [area, act, a1, a2] = i.data.custom_id.split(':');
   const value = i.data.values?.[0];
+  if (area === 'em') return manager ? editCard(i, c, act, a1, a2) : say(i, 'ต้องมีสิทธิ์ Manage Server');
   if (area === 'ap') return apply(i, c, user, act, a1, a2, value);
   if (area === 'sc') return staff ? score(i, c, act, a1, a2, value) : say(i, 'เฉพาะทีมงานเท่านั้น');
   if (area === 'wh') return manager ? rooms(i, c, act, a1, a2, value) : say(i, 'การตั้งห้องต้องมีสิทธิ์ Manage Server');
   return say(i, 'ปุ่มนี้ใช้ไม่ได้แล้ว');
+}
+
+// ---------- ข้อความการ์ด (/panel) ----------
+const panelButtons = (type, origin) => type === 'apply' ? [row(btn('ap:list', '📩 สมัครในดิส', 1), btn('ap:my', '📋 ใบสมัครของฉัน'), link(origin + '/', 'เข้าเว็บสมัคร'))]
+  : type === 'staff' ? staffButtons(origin) : [];
+const defaults = (type, site) => ({
+  none: { title: `Goodbye ${site}`, body: 'goodbye : {user}\n\n**ลาก่อน**\n\n**ไว้เจอกันใหม่นะ ขอให้เดินทางปลอดภัย\nหวังว่าที่อื่นจะดีกว่าที่นี่นะ**\n\nขอให้ปลอดภัย' },
+  apply: { title: `รับสมัคร ${site}`, body: 'กดปุ่มด้านล่างเพื่อสมัครหรือเช็คสถานะ' },
+  staff: { title: `ทีมงาน ${site}`, body: 'ให้คะแนน ตั้งห้องแจ้งเตือน และเปิดหลังบ้าน' }
+})[type];
+const httpsUrl = v => { try { return new URL(v).protocol === 'https:' ? v : ''; } catch { return ''; } };
+
+function embedOf(d, image) {
+  const text = d.body.replaceAll('{user}', d.user ? `<@${d.user}>` : '');
+  return {
+    ...(d.title && { title: d.title }), description: cut(text, 4096), color: parseInt(d.color || '7560f5', 16), timestamp: new Date().toISOString(),
+    ...(image && { image: { url: image } }), ...(d.footer && { footer: { text: d.footer } })
+  };
+}
+
+const cardForm = (type, d) => modal(`em:save:${type}`, 'ออกแบบข้อความ', [
+  labelled('หัวข้อ', textInput('title', 1, false, d.title, 256)),
+  labelled('ข้อความ ({user} = สมาชิกที่เลือก)', textInput('body', 2, true, d.body, 4000)),
+  labelled('ลิงก์รูปภาพ (ถ้าไม่ได้แนบรูป)', textInput('image', 1, false, d.image, 500)),
+  labelled('ข้อความท้ายการ์ด', textInput('footer', 1, false, d.footer, 200)),
+  labelled('สีแถบข้าง เช่น #7560f5', textInput('color', 1, false, d.color && '#' + d.color, 7))
+]);
+
+function preview(i, type, d, warning = '') {
+  return {
+    type: i.message?.flags & 64 ? 7 : 4, data: {
+      flags: 64, allowed_mentions: { parse: [] }, embeds: [embedOf(d, d.upload?.url || d.image)],
+      content: [`**พรีวิว** → จะส่งไปที่ <#${d.channel}>`, type !== 'none' && `มีปุ่มชุด${type === 'apply' ? 'รับสมัคร' : 'ทีมงาน'}`,
+        !d.user && d.body.includes('{user}') && '⚠️ ยังไม่ได้เลือก user ใน /panel ตรง {user} จะว่าง', warning].filter(Boolean).join('\n'),
+      components: [row(btn(`em:send:${type}:${d.n}`, 'ส่งเลย', 3), btn(`em:edit:${type}:${d.n}`, 'แก้ไข', 1), btn(`em:cancel:${type}:${d.n}`, 'ยกเลิก'))]
+    }
+  };
+}
+
+// ข้อความล่าสุดของแต่ละชุดปุ่มถูกจำไว้ ครั้งหน้าเปิดมาแก้ต่อได้เลย
+async function startCard(i, c) {
+  const args = Object.fromEntries((i.data.options || []).map(o => [o.name, o.value]));
+  const type = ['apply', 'staff'].includes(args.buttons) ? args.buttons : 'none';
+  const file = args.image && i.data.resolved.attachments[args.image];
+  if (file && !/^image\/(png|jpeg|gif|webp)$/.test(file.content_type || '')) return say(i, 'ไฟล์แนบต้องเป็นรูป PNG, JPG, GIF หรือ WebP');
+  const key = `e:${i.member.user.id}:${type}`;
+  const d = {
+    ...defaults(type, c.db.settings.siteName), image: '', footer: '', color: '', ...await c.storage.get(key),
+    n: i.id, channel: args.channel, user: args.user || '', upload: file ? { url: file.url, type: file.content_type } : null
+  };
+  await c.storage.put(key, d);
+  return cardForm(type, d);
+}
+
+async function editCard(i, c, act, type, n) {
+  const key = `e:${i.member.user.id}:${type}`, d = await c.storage.get(key);
+  if (!d || (act !== 'save' && d.n !== n)) return say(i, 'พรีวิวนี้ใช้ไม่ได้แล้ว พิมพ์ /panel ใหม่');
+  if (act === 'cancel') return say(i, 'ยกเลิกแล้ว');
+  if (act === 'edit') return cardForm(type, d);
+  if (act === 'save') {
+    const got = submitted(i), typed = String(got.image || '').trim(), color = String(got.color || '').trim().replace('#', '');
+    const okColor = /^[0-9a-f]{6}$/i.test(color);
+    Object.assign(d, { title: String(got.title || '').trim(), body: String(got.body || ''), footer: String(got.footer || '').trim(), image: httpsUrl(typed), color: okColor ? color : '', n: d.n || i.id });
+    await c.storage.put(key, d);
+    return preview(i, type, d, [typed && !d.image && '⚠️ ลิงก์รูปต้องขึ้นต้นด้วย https:// (ยังไม่ใส่รูป)', color && !okColor && '⚠️ รหัสสีไม่ถูกต้อง ใช้สีเดิมของเว็บ'].filter(Boolean).join('\n'));
+  }
+  // ล้าง n ก่อนส่ง กันกดซ้ำได้สองข้อความ
+  await c.storage.put(key, { ...d, n: null });
+  c.waitUntil(sendCard(i, c, type, d));
+  return { type: 6 }; // ดาวน์โหลด+อัปโหลดรูปอาจเกิน 3 วินาที จึงตอบรับก่อนแล้วค่อยแก้ข้อความ
+}
+
+async function sendCard(i, c, type, d) {
+  let done;
+  try {
+    const payload = { allowed_mentions: { parse: [] }, components: panelButtons(type, c.origin) };
+    let body = { ...payload, embeds: [embedOf(d, d.image)] };
+    if (d.upload) {
+      // ลิงก์ไฟล์แนบของ Discord หมดอายุได้ จึงอัปโหลดรูปไปกับข้อความเลย
+      const r = await fetch(d.upload.url);
+      if (!r.ok) throw new Error('attachment ' + r.status);
+      const name = 'image.' + d.upload.type.split('/')[1];
+      body = new FormData();
+      body.append('payload_json', JSON.stringify({ ...payload, embeds: [embedOf(d, 'attachment://' + name)] }));
+      body.append('files[0]', await r.blob(), name);
+    }
+    await rest(c.token, 'POST', `/channels/${d.channel}/messages`, body);
+    done = { content: `✅ ส่งไปที่ <#${d.channel}> แล้ว`, embeds: [], components: [] };
+  } catch (e) {
+    console.error(e);
+    await c.storage.put(`e:${i.member.user.id}:${type}`, d);
+    done = { content: `⚠️ ส่งไม่สำเร็จ ตรวจว่าบอทเห็นห้อง <#${d.channel}> และมีสิทธิ์ Send Messages, Embed Links, Attach Files แล้วกดส่งอีกครั้ง` };
+  }
+  await rest(c.token, 'PATCH', `/webhooks/${c.appId}/${i.token}/messages/@original`, done).catch(e => console.error(e));
 }
 
 // ---------- ผู้สมัคร ----------

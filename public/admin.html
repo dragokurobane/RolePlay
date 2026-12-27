@@ -239,7 +239,7 @@ function vSet(){
   <div class="card"><h3>บอท Discord</h3>
   <p class="mu">ใส่ Secret ใน Cloudflare ให้ครบก่อน (ดู README) แล้วทำตาม 3 ข้อนี้</p>
   <label for="iu">1. คัดลอกไปวางที่ Developer Portal → General Information → Interactions Endpoint URL</label><input id="iu" readonly value="${esc(location.origin)}/discord/interactions">
-  <p>2. ${env.appId?`<a class="btn soft" target="_blank" rel="noopener" href="https://discord.com/oauth2/authorize?client_id=${esc(env.appId)}&scope=bot+applications.commands&permissions=536873984">เชิญบอทเข้าเซิร์ฟเวอร์</a>`:'<span class="bad">ยังไม่ได้ตั้ง DISCORD_CLIENT_ID</span>'}</p>
+  <p>2. ${env.appId?`<a class="btn soft" target="_blank" rel="noopener" href="https://discord.com/oauth2/authorize?client_id=${esc(env.appId)}&scope=bot+applications.commands&permissions=536923136">เชิญบอทเข้าเซิร์ฟเวอร์</a>`:'<span class="bad">ยังไม่ได้ตั้ง DISCORD_CLIENT_ID</span>'}</p>
   <div class="row"><div><label for="bg">3. Server ID</label><input id="bg" inputmode="numeric" value="${esc(bt.guildId||'')}"></div><div><label for="br">Role ID ทีมงาน (ไม่บังคับ)</label><input id="br" inputmode="numeric" value="${esc(bt.staffRole||'')}"></div></div>
   <p class="mu">สถานะ Secret: Bot Token ${env.token?'✓':'✗'} · Public Key ${env.key?'✓':'✗'}</p>
   <button id="bs">บันทึกและติดตั้งคำสั่งบอท</button><p id="bm" role="status"></p></div>

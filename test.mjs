@@ -28,4 +28,29 @@ await press('wh:c:p1:apply', '32', '1', ['5']);
 assert.equal(db.projects[0].hooks.apply, 'https://discord.com/api/webhooks/9/t');
 await register('bot', 'app', '1');
 assert.deepEqual(calls, ['GET /channels/5/webhooks', 'POST /channels/5/webhooks', 'PUT /applications/app/guilds/1/commands']);
+// /panel: เลือกห้อง -> ฟอร์ม -> พรีวิว -> ส่งพร้อมรูปแนบ
+const store = new Map(), jobs = [], posts = [];
+Object.assign(c, { storage: { get: async k => store.get(k), put: async (k, v) => store.set(k, v) }, waitUntil: p => jobs.push(p) });
+globalThis.fetch = async (url, o = {}) => { posts.push({ url, ...o }); return new Response('{}'); };
+const member = { permissions: '32', roles: [], user: { id: 'u' } };
+const run = (type, data) => handle({ type, id: 'n1', token: 'tk', guild_id: '1', member, data, message: type === 2 ? undefined : { flags: 64 } }, c);
+const form = await run(2, {
+  name: 'panel', options: [{ name: 'channel', value: '77' }, { name: 'user', value: '88' }, { name: 'image', value: 'f' }],
+  resolved: { attachments: { f: { url: 'https://cdn/x.png', content_type: 'image/png' } } }
+});
+assert.equal(form.type, 9);
+assert.equal(form.data.components.length, 5);
+const values = { title: 'T', body: 'bye {user}', image: 'javascript:1', footer: '', color: '#ff0000' };
+const shown = await run(5, { custom_id: 'em:save:none', components: Object.entries(values).map(([custom_id, value]) => ({ type: 18, component: { type: 4, custom_id, value } })) });
+assert.deepEqual([shown.data.embeds[0].description, shown.data.embeds[0].color, shown.data.embeds[0].image.url], ['bye <@88>', 0xff0000, 'https://cdn/x.png']);
+assert.match(shown.data.content, /https/);
+assert.equal(posts.length, 0);
+assert.equal((await run(3, { custom_id: 'em:send:none:n1' })).type, 6);
+assert.match((await run(3, { custom_id: 'em:send:none:n1' })).data.content, /ใช้ไม่ได้แล้ว/); // กดซ้ำ
+await Promise.all(jobs);
+const post = posts.find(p => p.url.endsWith('/channels/77/messages'));
+assert.equal(JSON.parse(post.body.get('payload_json')).embeds[0].image.url, 'attachment://image.png');
+assert(post.body.get('files[0]'));
+assert.match(posts.at(-1).url, /webhooks\/app\/tk\/messages\/@original$/);
+assert.match(JSON.parse(posts.at(-1).body).content, /ส่งไปที่/);
 console.log('ok');

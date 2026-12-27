@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import { Buffer } from 'node:buffer';
 
 let db, storage, ADMIN_USER, ADMIN_PASS, SECRET, saved = new Map();
+let DISCORD_ID, DISCORD_SECRET, SESSION_KEY;
 
 // ---------- router เล็กๆ แทน express ----------
 const routes = [];
@@ -19,7 +20,8 @@ const migrate = d => {
   return d;
 };
 async function load() {
-  const all = await storage.list();
+  // รูป banner (คีย์ b:) ไม่โหลดเข้า db และห้ามอยู่ใน saved ไม่งั้น save() จะลบทิ้ง
+  const all = new Map([...await storage.get(['settings', 'projects']), ...await storage.list({ prefix: 'a:' })]);
   saved = new Map(all);
   db = { projects: [], apps: [], settings: { siteName: 'AbyssProject', webhook: '' } };
   for (const [k, v] of all) {
@@ -41,7 +43,7 @@ const id = () => crypto.randomBytes(4).toString('hex');
 const code = () => Array.from({ length: 6 }, () => 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[crypto.randomInt(31)]).join('');
 const sign = s => crypto.createHmac('sha256', SECRET).update(s).digest('hex');
 const mkToken = () => { const e = Date.now() + 7 * 864e5; return e + '.' + sign('' + e); };
-const okToken = t => { if (!t) return false; const [e, s] = t.split('.'); return +e > Date.now() && s && s.length === 64 && crypto.timingSafeEqual(Buffer.from(s), Buffer.from(sign(e))); };
+const okToken = t => { if (!t || !ADMIN_PASS) return false; const [e, s] = t.split('.'); return +e > Date.now() && s && s.length === 64 && crypto.timingSafeEqual(Buffer.from(s), Buffer.from(sign(e))); };
 const cookies = r => Object.fromEntries((r.headers.cookie || '').split(';').map(c => c.trim().split('=')).filter(a => a[0]));
 const auth = (q, s, n) => okToken(cookies(q).adm) ? n() : s.status(401).json({ error: 'unauthorized' });
 const hook = async (url, body) => {
@@ -51,6 +53,7 @@ const hook = async (url, body) => {
 const hookUrl = (p, k) => p?.hooks?.[k] || p?.webhook || db.settings.hooks?.[k] || db.settings.webhook;
 const cleanHooks = h => ({ apply: String(h?.apply || ''), book: String(h?.book || ''), result: String(h?.result || '') });
 const mention = d => /^\d{15,25}$/.test(d) ? `<@${d}>` : `**${d}**`;
+const NO_PING = { parse: [] };
 const ST = { pending: 'รอตรวจใบสมัคร', interview: 'รอสัมภาษณ์', passed: 'ผ่านการคัดเลือก', waitlist: 'อยู่ในรายชื่อสำรอง', failed: 'ไม่ผ่านการคัดเลือก' };
 const when = t => new Date(t).toLocaleString('th-TH', { timeZone: 'Asia/Bangkok', dateStyle: 'full', timeStyle: 'short' });
 const findApp = c => db.apps.find(x => x.code === String(c || '').toUpperCase());
@@ -87,46 +90,138 @@ function cleanBooking(b = {}) {
   };
 }
 
+// ---------- ล็อกอินด้วย Discord ----------
+const hmac = v => crypto.createHmac('sha256', SESSION_KEY).update('user:' + v).digest('hex');
+const same = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); };
+const loginOn = () => !!(DISCORD_ID && DISCORD_SECRET);
+const cookie = (q, name, value, age, path = '/') => `${name}=${value}; HttpOnly; SameSite=Lax; Path=${path}; Max-Age=${age}${q.secure ? '; Secure' : ''}`;
+const redirect = (to, cookies = []) => {
+  const headers = new Headers({ Location: to, 'Cache-Control': 'no-store' });
+  for (const c of cookies) headers.append('Set-Cookie', c);
+  return new Response(null, { status: 302, headers });
+};
+// รับเฉพาะเส้นทางในเว็บเราเอง กันการพาไปเว็บอื่นหลังล็อกอิน
+const safeNext = v => /^#\/[\w\/-]*$/.test(v || '') ? v : '#/';
+const mkSession = u => { const v = Buffer.from(JSON.stringify(u)).toString('base64url'); return v + '.' + hmac(v); };
+function readSession(q) {
+  if (!loginOn()) return null;
+  const [v, sig] = String(cookies(q).sess || '').split('.');
+  if (!v || !sig || !same(sig, hmac(v))) return null;
+  const u = JSON.parse(Buffer.from(v, 'base64url').toString());
+  return u.exp > Date.now() ? u : null;
+}
+const member = h => (q, s) => {
+  const u = readSession(q);
+  return u ? h(q, s, u) : s.status(401).json({ error: 'กรุณาเข้าสู่ระบบด้วย Discord' });
+};
+
+app.get('/auth/discord', q => {
+  if (!loginOn()) return redirect('/#/login-off');
+  const state = crypto.randomBytes(16).toString('hex');
+  const next = safeNext(q.url.searchParams.get('next'));
+  const url = 'https://discord.com/oauth2/authorize?' + new URLSearchParams({
+    response_type: 'code', client_id: DISCORD_ID, scope: 'identify', state, prompt: 'none',
+    redirect_uri: q.url.origin + '/auth/discord/callback'
+  });
+  return redirect(url, [cookie(q, 'oauth', state + '|' + encodeURIComponent(next), 600, '/auth')]);
+});
+
+app.get('/auth/discord/callback', async q => {
+  const [state, next = ''] = String(cookies(q).oauth || '').split('|');
+  const clear = cookie(q, 'oauth', '', 0, '/auth');
+  const code = q.url.searchParams.get('code');
+  const failed = () => redirect('/#/login-failed', [clear]);
+  if (!loginOn() || !code || !state || !same(state, q.url.searchParams.get('state'))) return failed();
+  try {
+    const t = await fetch('https://discord.com/api/oauth2/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', Authorization: 'Basic ' + Buffer.from(DISCORD_ID + ':' + DISCORD_SECRET).toString('base64') },
+      body: new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: q.url.origin + '/auth/discord/callback' })
+    });
+    if (!t.ok) { console.error('discord token', t.status, await t.text()); return failed(); }
+    const { access_token } = await t.json();
+    const r = await fetch('https://discord.com/api/users/@me', { headers: { Authorization: 'Bearer ' + access_token } });
+    if (!r.ok) { console.error('discord me', r.status); return failed(); }
+    const d = await r.json();
+    const avatar = d.avatar
+      ? `https://cdn.discordapp.com/avatars/${d.id}/${d.avatar}.png?size=128`
+      : `https://cdn.discordapp.com/embed/avatars/${Number((BigInt(d.id) >> 22n) % 6n)}.png`;
+    const sess = mkSession({ id: d.id, username: d.username, name: d.global_name || d.username, avatar, exp: Date.now() + 30 * 864e5 });
+    return redirect('/' + safeNext(decodeURIComponent(next)), [clear, cookie(q, 'sess', sess, 30 * 86400)]);
+  } catch (e) { console.error(e); return failed(); }
+});
+
+app.post('/auth/logout', q => new Response(null, { status: 204, headers: { 'Set-Cookie': cookie(q, 'sess', '', 0) } }));
+
 // ---------- public ----------
+const banner = p => p?.bannerAt ? `/api/banner/${p.id}?v=${p.bannerAt}` : '';
+
+app.get('/api/me', (q, s) => {
+  const u = readSession(q);
+  s.json({ loginOn: loginOn(), user: u && { id: u.id, username: u.username, name: u.name, avatar: u.avatar } });
+});
+
 app.get('/api/projects', (q, s) => s.json({
   siteName: db.settings.siteName,
-  projects: db.projects.filter(p => p.open).map(p => ({ id: p.id, title: p.title, description: p.description, fields: p.fields }))
+  projects: db.projects.filter(p => p.open).map(p => ({ id: p.id, title: p.title, description: p.description, fields: p.fields, banner: banner(p) }))
 }));
 
-app.post('/api/apply', async (q, s) => {
-  const { projectId, name, discord, answers = {} } = q.body;
+app.get('/api/banner/:id', async (q, s) => {
+  const img = await storage.get('b:' + q.params.id);
+  if (!img) return s.sendStatus(404);
+  return new Response(img.bytes, { headers: { 'Content-Type': img.type, 'Cache-Control': 'public, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff' } });
+});
+
+// ---------- สมาชิก (ต้องล็อกอิน) ----------
+// ส่งเฉพาะข้อมูลที่เจ้าของใบสมัครดูได้ — ห้ามส่ง notes / scores / ผลที่ยังไม่ประกาศ
+function mine(a) {
+  const p = projOf(a);
+  const decided = ['passed', 'waitlist', 'failed'].includes(a.status);
+  const roleField = p.fields.find(f => f.label.includes('บทบาท'));
+  return {
+    id: a.id, code: a.code, projectId: a.projectId, project: p.title || '(โปรเจคถูกลบ)', banner: banner(p), at: a.at,
+    name: a.name, role: roleField ? a.answers[roleField.id] || '' : null,
+    answers: p.fields.map(f => ({ label: f.label, value: a.answers[f.id] || '' })),
+    status: decided && !a.published ? 'hold' : a.status,
+    slotAt: a.slotAt || null,
+    result: a.published ? a.result : '',
+    booking: canBook(a, p) ? bookInfo(p, a) : null
+  };
+}
+
+app.get('/api/me/apps', member((q, s, u) => s.json(db.apps.filter(a => a.userId === u.id).sort((x, y) => y.at - x.at).map(mine))));
+
+app.post('/api/apply', member(async (q, s, u) => {
+  const { projectId, name, answers = {} } = q.body;
   const p = db.projects.find(x => x.id === projectId && x.open);
   if (!p) return s.status(400).json({ error: 'โปรเจคนี้ปิดรับสมัครแล้ว' });
-  if (!String(name || '').trim() || !String(discord || '').trim()) return s.status(400).json({ error: 'กรุณากรอกชื่อและ Discord ให้ครบ' });
+  if (db.apps.some(x => x.projectId === p.id && x.userId === u.id)) return s.status(409).json({ error: 'คุณสมัครโปรเจคนี้แล้ว ดูได้ที่คลังโปรเจค' });
+  if (!String(name || '').trim()) return s.status(400).json({ error: 'กรุณากรอกชื่อ' });
   const clean = {};
   for (const f of p.fields) {
     clean[f.id] = String(answers[f.id] ?? '').slice(0, 3000);
     if (f.required && !clean[f.id].trim()) return s.status(400).json({ error: `กรุณากรอก "${f.label}"` });
   }
-  const a = { id: id(), code: code(), projectId, name: String(name).slice(0, 100), discord: String(discord).slice(0, 100), answers: clean, status: 'pending', scores: {}, notes: '', result: '', published: false, slotAt: null, at: Date.now() };
+  const a = { id: id(), code: code(), projectId, userId: u.id, name: String(name).slice(0, 100), discord: u.username, answers: clean, status: 'pending', scores: {}, notes: '', result: '', published: false, slotAt: null, at: Date.now() };
   db.apps.push(a);
   await save();
-  await hook(hookUrl(p, 'apply'), { content: `📝 ใบสมัครใหม่ **${p.title}** — ${a.name} (${a.discord}) รหัส ${a.code}` });
-  s.json({ code: a.code });
-});
+  await hook(hookUrl(p, 'apply'), { content: `📝 ใบสมัครใหม่ **${p.title}** — ${a.name} (${a.discord} · <@${u.id}>) รหัส ${a.code}`, allowed_mentions: NO_PING });
+  s.json({ id: a.id });
+}));
 
-app.get('/api/status/:code', (q, s) => {
-  const a = findApp(q.params.code);
-  if (!a) return s.status(404).json({ error: 'ไม่พบรหัสใบสมัครนี้' });
-  const p = projOf(a);
-  const decided = ['passed', 'waitlist', 'failed'].includes(a.status);
-  s.json({
-    name: a.name, project: p.title,
-    status: decided && !a.published ? 'hold' : a.status,
-    slotAt: a.slotAt || null,
-    result: a.published ? a.result : '',
-    booking: canBook(a, p) ? bookInfo(p, a) : null
-  });
-});
-
-app.post('/api/book', async (q, s) => {
+// ผูกใบสมัครที่สมัครไว้ก่อนมีระบบล็อกอิน เข้ากับบัญชี Discord
+app.post('/api/claim', member(async (q, s, u) => {
   const a = findApp(q.body.code);
-  if (!a) return s.status(404).json({ error: 'ไม่พบรหัสใบสมัคร' });
+  if (!a) return s.status(404).json({ error: 'ไม่พบรหัสใบสมัครนี้' });
+  if (a.userId && a.userId !== u.id) return s.status(400).json({ error: 'ใบสมัครนี้ผูกกับบัญชีอื่นแล้ว' });
+  a.userId = u.id; a.discord = u.username;
+  await save();
+  s.json({ id: a.id });
+}));
+
+app.post('/api/book', member(async (q, s, u) => {
+  const a = db.apps.find(x => x.id === q.body.appId && x.userId === u.id);
+  if (!a) return s.status(404).json({ error: 'ไม่พบใบสมัคร' });
   const p = projOf(a);
   if (!canBook(a, p)) return s.status(400).json({ error: 'ยังไม่เปิดให้จองคิว' });
   const { date, time } = q.body, info = bookInfo(p, a);
@@ -140,9 +235,9 @@ app.post('/api/book', async (q, s) => {
   if (day.taken.some(t => Math.abs(ts(date, t) - at) < info.mins * 6e4)) return fail(`เวลานี้ชนกับคิวอื่น ต้องห่างกันอย่างน้อย ${info.mins} นาที`);
   a.slotAt = at;
   await save();
-  await hook(hookUrl(p, 'book'), { content: `📅 ${a.name} (${a.discord}) จองสัมภาษณ์ ${p.title} — ${when(at)}` });
+  await hook(hookUrl(p, 'book'), { content: `📅 ${a.name} (${a.discord}) จองสัมภาษณ์ ${p.title} — ${when(at)}`, allowed_mentions: NO_PING });
   s.json({ ok: 1 });
-});
+}));
 
 // ---------- admin ----------
 app.post('/api/login', async (q, s) => {
@@ -172,7 +267,18 @@ A.post('/projects', async (q, s) => {
   });
   await save(); s.json(p);
 });
-A.delete('/projects/:id', async (q, s) => { db.projects = db.projects.filter(x => x.id !== q.params.id); db.apps = db.apps.filter(x => x.projectId !== q.params.id); await save(); s.json({ ok: 1 }); });
+A.post('/projects/:id/banner', async (q, s) => {
+  const p = db.projects.find(x => x.id === q.params.id); if (!p) return s.sendStatus(404);
+  const data = String(q.body.data || '');
+  if (!data) { await storage.delete('b:' + p.id); delete p.bannerAt; await save(); return s.json({ ok: 1 }); }
+  const m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(data);
+  const bytes = m && new Uint8Array(Buffer.from(m[2], 'base64'));
+  if (!bytes || bytes.length > 900_000) return s.status(400).json({ error: 'ใช้รูป JPG, PNG หรือ WebP ขนาดไม่เกิน 900 KB' });
+  await storage.put('b:' + p.id, { type: m[1], bytes });
+  p.bannerAt = Date.now();
+  await save(); s.json({ ok: 1 });
+});
+A.delete('/projects/:id', async (q, s) => { await storage.delete('b:' + q.params.id); db.projects = db.projects.filter(x => x.id !== q.params.id); db.apps = db.apps.filter(x => x.projectId !== q.params.id); await save(); s.json({ ok: 1 }); });
 A.patch('/apps/:id', async (q, s) => {
   const a = db.apps.find(x => x.id === q.params.id); if (!a) return s.sendStatus(404);
   for (const k of ['status', 'notes', 'result', 'published', 'scores', 'slotAt']) if (k in q.body) a[k] = q.body[k];
@@ -185,7 +291,7 @@ A.post('/apps/:id/discord', async (q, s) => {
   Object.assign(a, { status: q.body.status || a.status, result: q.body.result ?? a.result, published: true });
   await save();
   const sent = await hook(hookUrl(p, 'result'), {
-    content: `${mention(a.discord)}`,
+    content: mention(a.userId || a.discord),
     allowed_mentions: { parse: ['users'] },
     embeds: [{ title: `ผลการสมัคร: ${p.title}`, description: `**สถานะ:** ${ST[a.status]}\n\n${a.result || ''}`, color: a.status === 'passed' ? 0x5fd08a : a.status === 'failed' ? 0xef6b73 : 0xe9b44c }]
   });
@@ -210,6 +316,9 @@ export class Store extends DurableObject {
     ADMIN_USER = env.ADMIN_USER || 'admin';
     ADMIN_PASS = env.ADMIN_PASS || '';
     SECRET = env.SECRET || ADMIN_PASS + '-rp-secret';
+    DISCORD_ID = env.DISCORD_CLIENT_ID || '';
+    DISCORD_SECRET = env.DISCORD_CLIENT_SECRET || '';
+    SESSION_KEY = env.SECRET || DISCORD_SECRET;
     ctx.blockConcurrencyWhile(load);
   }
   async fetch(req) {
@@ -217,7 +326,7 @@ export class Store extends DurableObject {
     for (const r of routes) {
       const m = r.method === req.method && r.re.exec(url.pathname);
       if (!m) continue;
-      const q = { params: m.groups || {}, headers: { cookie: req.headers.get('cookie') || '' }, secure: url.protocol === 'https:', body: {} };
+      const q = { url, params: m.groups || {}, headers: { cookie: req.headers.get('cookie') || '' }, secure: url.protocol === 'https:', body: {} };
       if (req.method !== 'GET' && req.method !== 'DELETE') q.body = await req.json().catch(() => ({})) || {};
       let code = 200, data = null;
       const headers = {};
@@ -227,7 +336,9 @@ export class Store extends DurableObject {
         sendStatus: c => { code = c; },
         setHeader: (k, v) => { headers[k] = v; }
       };
-      try { await r.h(q, s); } catch (e) { console.error(e); return Response.json({ error: 'เกิดข้อผิดพลาด ลองใหม่อีกครั้ง' }, { status: 500 }); }
+      let out;
+      try { out = await r.h(q, s); } catch (e) { console.error(e); return Response.json({ error: 'เกิดข้อผิดพลาด ลองใหม่อีกครั้ง' }, { status: 500 }); }
+      if (out instanceof Response) return out;
       return data === null ? new Response(null, { status: code, headers }) : Response.json(data, { status: code, headers });
     }
     return new Response('not found', { status: 404 });

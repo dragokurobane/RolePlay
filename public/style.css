@@ -270,6 +270,15 @@ dialog .bar{padding:14px 22px;border-top:1px solid var(--line);align-items:cente
   .savebar{padding-inline:12px}#ps{min-width:0;flex:1}.savebar p{order:-1;width:100%}
 }
 
+/* ---------- พรีวิวการ์ดแบบ Discord ---------- */
+#nf .egrid{margin-bottom:14px}#nf .egrid>div{min-width:0}
+#nf .tabs.sec{flex-wrap:wrap}
+.dc{background:#232428;border-left:4px solid;border-radius:6px;padding:12px 16px;color:#dbdee1;font-size:.95rem;max-width:520px}
+.dc .dct{display:block;margin-bottom:6px;color:#fff}.dc img{display:block;max-width:100%;border-radius:6px;margin-top:10px}
+.dc>small{display:block;margin-top:10px;color:#949ba4}.dc .pre small{color:#949ba4}
+.dcm{background:#5865f24d;color:#c9cdfb;border-radius:4px;padding:0 3px}.dcp{margin:0 0 6px}
+@media (max-width:640px){#nf .tabs.sec{display:flex;border-radius:18px}#nf .tabs button{flex:1 1 30%;flex-direction:row;font-size:.8rem}}
+
 @media (max-width:900px){.stats{grid-template-columns:repeat(3,minmax(0,1fr))}.plist{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:640px){
   .wrap{padding:16px 12px 110px}

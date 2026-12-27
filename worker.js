@@ -2,7 +2,7 @@ import { DurableObject } from 'cloudflare:workers';
 import crypto from 'node:crypto';
 import { Buffer } from 'node:buffer';
 import * as bot from './bot.js';
-import * as msg from './messages.js';
+import { embed, KINDS } from './public/messages.js';
 
 let db, storage, ADMIN_USER, ADMIN_PASS, SECRET, saved = new Map();
 let DISCORD_ID, DISCORD_SECRET, SESSION_KEY, BOT_TOKEN, PUBLIC_KEY;
@@ -63,15 +63,21 @@ const canBook = (a, p) => a.status === 'interview' || (p.bookAny && a.status ===
 
 // ---------- การแจ้งเตือน (ใช้ร่วมกันทั้งเว็บและบอท) ----------
 // ping ได้เฉพาะเจ้าของใบสมัคร ชื่อที่กรอกมาจะ ping คนอื่นไม่ได้
-const toApplicant = (a, text) => /^\d{15,25}$/.test(a.userId || '')
-  ? { content: `<@${a.userId}>\n${text}`, allowed_mentions: { users: [a.userId] } }
-  : { content: text, allowed_mentions: NO_PING };
-const notifyApply = (p, a) => hook(hookUrl(p, 'apply'), { content: msg.applied(a.name, p.title), allowed_mentions: NO_PING });
+const toApplicant = (a, card) => /^\d{15,25}$/.test(a.userId || '')
+  ? { content: `<@${a.userId}>`, embeds: [card], allowed_mentions: { users: [a.userId] } }
+  : { embeds: [card], allowed_mentions: NO_PING };
+// ชื่อที่ผู้สมัครกรอกเองต้องไม่กลายเป็นลิงก์หรือการจัดรูปแบบในการ์ด
+const plain = v => String(v || '').replace(/[\\`*_~|<>\[\]()#]/g, '\\$&');
+const card = (kind, a, p, more) => embed(kind, db.settings.notify?.[kind], {
+  name: plain(a.name), project: p.title, code: a.code, user: /^\d{15,25}$/.test(a.userId || '') ? `<@${a.userId}>` : plain(a.discord), ...more
+});
+const notifyApply = (p, a) => hook(hookUrl(p, 'apply'), { embeds: [card('apply', a, p)], allowed_mentions: NO_PING });
 async function publish(a, status, result) {
   const p = projOf(a);
   Object.assign(a, { status: status || a.status, result: result ?? a.result, published: true });
   await save();
-  return hook(hookUrl(p, 'result'), toApplicant(a, msg.result(a.name, p.title, a.status, ST[a.status], a.result)));
+  const kind = ['passed', 'failed'].includes(a.status) ? a.status : 'other';
+  return hook(hookUrl(p, 'result'), toApplicant(a, card(kind, a, p, { status: ST[a.status], note: String(a.result || '').slice(0, 1500) })));
 }
 async function createApp(p, u, name, answers = {}) {
   if (db.apps.some(x => x.projectId === p.id && x.userId === u.id)) return { status: 409, error: 'คุณสมัครโปรเจคนี้แล้ว ดูได้ที่คลังโปรเจค' };
@@ -255,7 +261,11 @@ app.post('/api/book', member(async (q, s, u) => {
   if (day.taken.some(t => Math.abs(ts(date, t) - at) < info.mins * 6e4)) return fail(`เวลานี้ชนกับคิวอื่น ต้องห่างกันอย่างน้อย ${info.mins} นาที`);
   a.slotAt = at;
   await save();
-  await hook(hookUrl(p, 'book'), toApplicant(a, msg.appointment(a.name, at, p.booking.room, p.booking.late ?? 15)));
+  const room = p.booking.room, clock = (t, o) => new Date(t).toLocaleString('th-TH', { timeZone: 'Asia/Bangkok', ...o }) + ' น.';
+  await hook(hookUrl(p, 'book'), toApplicant(a, card('book', a, p, {
+    channel: /^\d{15,25}$/.test(room) ? `<#${room}>` : room || 'รอทีมงานแจ้ง',
+    time: clock(at, { dateStyle: 'medium', timeStyle: 'short' }), deadline: clock(at + (p.booking.late ?? 15) * 6e4, { timeStyle: 'short' })
+  })));
   s.json({ ok: 1 });
 }));
 
@@ -272,6 +282,12 @@ app.post('/api/login', async (q, s) => {
   s.status(401).json({ error: 'bad login' });
 });
 
+const BAD_IMAGE = 'ใช้รูป JPG, PNG หรือ WebP ขนาดไม่เกิน 900 KB';
+function readImage(data) {
+  const m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(data);
+  const bytes = m && new Uint8Array(Buffer.from(m[2], 'base64'));
+  return bytes && bytes.length <= 900_000 ? { type: m[1], bytes } : null;
+}
 const admin = m => (path, h) => on(m, '/api/admin' + path, (q, s) => auth(q, s, () => h(q, s)));
 const A = { get: admin('GET'), post: admin('POST'), put: admin('PUT'), patch: admin('PATCH'), delete: admin('DELETE') };
 A.get('/data', (q, s) => s.json({ ...db, botEnv: { appId: DISCORD_ID, token: !!BOT_TOKEN, key: !!PUBLIC_KEY } }));
@@ -286,6 +302,25 @@ A.post('/bot', async (q, s) => {
   try { await bot.register(BOT_TOKEN, DISCORD_ID, bot_.guildId); }
   catch (e) { console.error(e); return s.status(400).json({ error: 'ติดตั้งคำสั่งไม่สำเร็จ ตรวจว่าเชิญบอทเข้าเซิร์ฟเวอร์แล้ว และ Token ถูกต้อง' }); }
   s.json({ ok: 1 });
+});
+// shortcut: รูปเก่าที่ถูกเปลี่ยนยังค้างใน storage (ข้อความเก่าใน Discord ยังอ้างถึง) ลบเมื่อพื้นที่เริ่มเป็นปัญหา
+A.post('/image', async (q, s) => {
+  const img = readImage(String(q.body.data || ''));
+  if (!img) return s.status(400).json({ error: BAD_IMAGE });
+  const key = 'n' + id();
+  await storage.put('b:' + key, img);
+  s.json({ path: '/api/banner/' + key });
+});
+A.put('/notify', async (q, s) => {
+  const web = v => { try { return ['https:', 'http:'].includes(new URL(v).protocol) ? new URL(v).href : ''; } catch { return ''; } };
+  db.settings.notify = Object.fromEntries(Object.keys(KINDS).map(k => {
+    const t = q.body[k] || {}, body = String(t.body || '').slice(0, 4000);
+    return [k, {
+      title: String(t.title ?? '').slice(0, 256), ...(body.trim() && { body }), image: web(t.image), footer: String(t.footer || '').slice(0, 200),
+      ...(/^[0-9a-f]{6}$/i.test(t.color) && { color: t.color })
+    }];
+  }));
+  await save(); s.json({ ok: 1 });
 });
 A.post('/test', async (q, s) => s.json({ sent: await hook(String(q.body?.url || db.settings.webhook), { content: '✅ ทดสอบ webhook จากหลังบ้านสำเร็จ' }) }));
 A.post('/projects', async (q, s) => {
@@ -302,10 +337,9 @@ A.post('/projects/:id/banner', async (q, s) => {
   const p = db.projects.find(x => x.id === q.params.id); if (!p) return s.sendStatus(404);
   const data = String(q.body.data || '');
   if (!data) { await storage.delete('b:' + p.id); delete p.bannerAt; await save(); return s.json({ ok: 1 }); }
-  const m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(data);
-  const bytes = m && new Uint8Array(Buffer.from(m[2], 'base64'));
-  if (!bytes || bytes.length > 900_000) return s.status(400).json({ error: 'ใช้รูป JPG, PNG หรือ WebP ขนาดไม่เกิน 900 KB' });
-  await storage.put('b:' + p.id, { type: m[1], bytes });
+  const img = readImage(data);
+  if (!img) return s.status(400).json({ error: BAD_IMAGE });
+  await storage.put('b:' + p.id, img);
   p.bannerAt = Date.now();
   await save(); s.json({ ok: 1 });
 });

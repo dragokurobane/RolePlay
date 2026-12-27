@@ -293,8 +293,7 @@ function settings() {
   const u = S.user;
   app.innerHTML = `<section class="panel"><h2>บัญชี Discord</h2>
       ${u ? `<p class="as"><img class="avatar" src="${esc(u.avatar)}" alt=""><span><b>${esc(u.name)}</b><br>@${esc(u.username)}</span></p><button class="btn danger" id="out">ออกจากระบบ</button>`
-        : `<p>ยังไม่ได้เข้าสู่ระบบ</p>${loginBtn('#/settings')}`}</section>
-    <section class="panel"><h2>สำหรับทีมงาน</h2><a class="btn soft" href="/admin">เปิดหลังบ้าน</a></section>`;
+        : `<p>ยังไม่ได้เข้าสู่ระบบ</p>${loginBtn('#/settings')}`}</section>`;
   if (u) $('#out').onclick = async () => { await fetch('/auth/logout', { method: 'POST' }); toast('ออกจากระบบแล้ว'); route(); };
 }
 

@@ -239,17 +239,37 @@ tr.click{cursor:pointer;transition:background-color .15s,box-shadow .15s}tr.clic
 .times-list button{width:100%;justify-content:flex-start;gap:16px;text-align:left;border-radius:var(--r2);margin-top:8px;background:#ffffff08;border-color:var(--line);box-shadow:none;font-weight:400;flex-wrap:wrap}
 .times-list button b{font:400 1.15rem var(--display);color:var(--glow);min-width:60px}
 .times-list .who2{flex:1;min-width:150px}.times-list .who2 span{display:block;color:var(--mu);font-size:.85rem}
-dialog{background:linear-gradient(170deg,#1a1640,#0e0c24);color:var(--tx);border:1px solid var(--line2);border-radius:24px;width:min(780px,94vw);max-width:none;max-height:90vh;max-height:90dvh;overflow:auto;padding:22px;box-shadow:0 30px 90px -20px #7560f5aa}
-dialog[open]{animation:rise .3s cubic-bezier(.2,.8,.3,1)}
+dialog{background:linear-gradient(170deg,#1a1640,#0e0c24);color:var(--tx);border:1px solid var(--line2);border-radius:24px;width:min(780px,94vw);max-width:none;max-height:90vh;max-height:90dvh;overflow:hidden;padding:0;box-shadow:0 30px 90px -20px #7560f5aa}
+dialog[open]{display:flex;flex-direction:column;animation:rise .3s cubic-bezier(.2,.8,.3,1)}
 dialog::backdrop{background:#05041199;backdrop-filter:blur(4px)}
 dialog .card{background:#ffffff07}
-.bar{position:sticky;bottom:-22px;z-index:3;margin:16px -22px -22px;padding:14px 22px;background:#120f2ef5;border-top:1px solid var(--line);align-items:center}
+.dbody{flex:1;min-height:0;overflow:auto;padding:22px}
+#msg{margin:0;padding:6px 22px}#msg:empty{display:none}
+dialog .bar{padding:14px 22px;border-top:1px solid var(--line);align-items:center}
 .row.bar>*{flex:none;min-width:0}.row.bar .d{margin-left:auto}
 .optrow{display:flex;gap:8px;margin:6px 0}.optrow input{flex:1;min-width:0}.optrow button{flex:none;padding:8px 16px}
 .chips{display:flex;flex-wrap:wrap;gap:8px 14px;margin:6px 0}
 .bprev{display:block;width:100%;height:120px;object-fit:cover;border-radius:var(--r2);margin:6px 0 8px;border:1px solid var(--line2)}
 .login{max-width:380px;margin:9vh auto;text-align:center;padding:30px 26px}
 .login .orb{margin:0 auto 16px;width:64px;height:64px}.login label{text-align:left}.login .opt{justify-content:flex-start}.login button{width:100%}
+/* ---------- หลังบ้าน: หน้าตั้งค่าโปรเจค ---------- */
+.edit{padding-bottom:76px}
+.edit .top{padding:0 0 18px}
+.tabs.sec{display:inline-flex;margin-bottom:18px}
+.egrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;align-items:start}
+.egrid.aside{grid-template-columns:minmax(0,1fr) minmax(0,2fr)}
+.edit .panel{max-width:none;margin:0}
+.fr .row+.row,.fr .row+label{margin-top:12px}
+.savebar{position:fixed;z-index:8;left:0;right:0;bottom:0;background:var(--s);border-top:1px solid var(--line2);padding:12px 20px calc(12px + env(safe-area-inset-bottom))}
+.savebar>div{display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap;max-width:1080px;margin:0 auto}
+.savebar .d{margin-right:auto}.savebar p{margin:0}
+#ps{min-width:140px}
+@media (max-width:900px){.egrid,.egrid.aside{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:640px){
+  .tabs.sec{display:grid;grid-template-columns:repeat(4,1fr);border-radius:22px}
+  .savebar{padding-inline:12px}#ps{min-width:0;flex:1}.savebar p{order:-1;width:100%}
+}
+
 @media (max-width:900px){.stats{grid-template-columns:repeat(3,minmax(0,1fr))}.plist{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:640px){
   .wrap{padding:16px 12px 110px}
@@ -264,8 +284,9 @@ dialog .card{background:#ffffff07}
   table.stack tr:last-child{border-bottom:0}
   table.stack td{border:0;padding:3px 0;display:flex;gap:10px;justify-content:space-between;align-items:center;text-align:right}
   table.stack td::before{content:attr(data-l);color:var(--mu);text-align:left;flex:none}
-  dialog{width:100vw;height:100vh;height:100dvh;max-height:none;border:0;border-radius:0;padding:16px;margin:0}
-  .bar{bottom:-16px;margin:16px -16px -16px;padding:12px 16px}
+  dialog{width:100vw;height:100vh;height:100dvh;max-height:none;border:0;border-radius:0;margin:0}
+  .dbody{padding:16px}
+  dialog .bar{padding:12px 16px calc(12px + env(safe-area-inset-bottom))}
 }
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 

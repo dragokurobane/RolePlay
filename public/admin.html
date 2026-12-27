@@ -2,6 +2,7 @@
 <html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0c0a1d">
 <title>หลังบ้าน</title>
+<link rel="icon" type="image/png" href="/icon.png"><link rel="apple-touch-icon" href="/icon.png">
 <link href="https://fonts.googleapis.com/css2?family=Chonburi&family=Noto+Sans+Thai:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css"></head>
 <body><div class="wrap" id="app"></div><dialog id="dlg"></dialog>
@@ -18,7 +19,7 @@ const uid=()=>Math.random().toString(16).slice(2,10);
 let D,tab='apps',F={p:'',s:'',q:''},fresh=true;
 const line=d=>`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>`;
 const IC={apps:line('M16 20c0-3-2.5-5-6-5s-6 2-6 5M10 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M17 8v6M14 11h6'),sched:line('M4 6h16v14H4zM4 10h16M8 3v5M16 3v5'),
-  proj:line('M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z'),set:line('M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4'),search:line('M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13M16 16l4 4')};
+  proj:line('M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z'),set:line('M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4'),search:line('M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13M16 16l4 4'),back:line('M19 12H5M11 6l-6 6 6 6')};
 const ini=n=>`<span class="ini" aria-hidden="true">${esc([...String(n).trim()].find(c=>/[\p{L}\p{N}]/u.test(c))||'?')}</span>`;
 const call=async(u,m='GET',b)=>{const r=await fetch('/api/admin'+u,{method:m,headers:{'Content-Type':'application/json'},body:b&&JSON.stringify(b)});
   if(r.status==401){login();throw 0}return r.json()};
@@ -32,7 +33,7 @@ setInterval(async()=>{
   try{const n=await call('/data');if(JSON.stringify(n)!==JSON.stringify(D)){D=n;draw()}}catch{}
 },8000);
 
-function login(){$('#app').innerHTML=`<div class="card login"><div class="orb"></div><h2>เข้าสู่ระบบหลังบ้าน</h2>
+function login(){onbeforeunload=null;dlg.close();$('#app').innerHTML=`<div class="card login"><div class="orb"></div><h2>เข้าสู่ระบบหลังบ้าน</h2>
  <label>ชื่อผู้ใช้</label><input id="u" autocomplete="username"><label>รหัสผ่าน</label><input id="pw" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" style="-webkit-text-security:disc;font-family:system-ui,sans-serif"><label class="opt"><input type="checkbox" onchange="$('#pw').style.webkitTextSecurity=this.checked?'none':'disc'">แสดงรหัสผ่าน</label>
  <p id="er" class="bad"></p><button id="go">เข้าสู่ระบบ</button></div>`;
  const go=async()=>{const r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({user:$('#u').value,pass:$('#pw').value})});
@@ -76,7 +77,7 @@ function vApps(){
 
 function openApp(id){
   const a=D.apps.find(x=>x.id==id),p=D.projects.find(x=>x.id==a.projectId)||{fields:[],criteria:[]};
-  dlg.innerHTML=`<h2>${esc(a.name)} <small class="mu">${esc(a.discord)}</small></h2>
+  dlg.innerHTML=`<div class="dbody"><h2>${esc(a.name)} <small class="mu">${esc(a.discord)}</small></h2>
   <p class="mu">${esc(p.title)} · รหัส ${a.code} · นัดสัมภาษณ์: ${fmt(a.slotAt)} ${a.slotAt?'<button class="g sm" id="ub">ยกเลิกนัด</button>':''}</p>
   <div class="card">${M(p.fields,f=>`<b>${esc(f.label)}</b><div style="white-space:pre-wrap;margin-bottom:10px">${esc(a.answers[f.id]||'-')}</div>`)}</div>
   ${p.criteria.length?`<h3>ให้คะแนน (0–10)</h3><div class="row">${M(p.criteria,(c,i)=>`<div><label>${esc(c)}</label><input type="number" min="0" max="10" step="0.5" data-c="${i}" value="${a.scores[c]??''}"></div>`)}</div>`:''}
@@ -84,7 +85,7 @@ function openApp(id){
   <label>สถานะ</label><select id="st">${M(Object.entries(ST),([k,v])=>`<option value="${k}" ${a.status==k?'selected':''}>${v}</option>`)}</select>
   <label>ข้อความผลสัมภาษณ์ (ถึงผู้สมัคร)</label><textarea id="rs">${esc(a.result)}</textarea>
   <label class="opt"><input type="checkbox" id="pb" ${a.published?'checked':''}>แสดงผลนี้ให้ผู้สมัครเห็นในหน้าเช็คสถานะ</label>
-  <p id="msg" role="status"></p><div class="row bar"><button id="sv">บันทึก</button><button class="g" id="ds">บันทึก + ส่งผลเข้า Discord</button><button class="g" id="cl">ปิด</button><button class="d" id="rm">ลบ</button></div>`;
+  </div><p id="msg" role="status"></p><div class="row bar"><button id="sv">บันทึก</button><button class="g" id="ds">บันทึก + ส่งผลเข้า Discord</button><button class="g" id="cl">ปิด</button><button class="d" id="rm">ลบ</button></div>`;
   dlg.showModal();
   const get=()=>({status:$('#st').value,notes:$('#nt').value,result:$('#rs').value,published:$('#pb').checked,
     scores:Object.fromEntries([...dlg.querySelectorAll('[data-c]')].filter(i=>i.value!=='').map(i=>[p.criteria[i.dataset.c],+i.value]))});
@@ -112,80 +113,108 @@ function vProj(){
   $('#np').onclick=()=>editP();document.querySelectorAll('[data-e]').forEach(b=>b.onclick=()=>editP(b.dataset.e));
 }
 
+// หน้าตั้งค่าโปรเจค: หน้าเต็มทรงเดียวกับหน้าบ้าน (หัวข้อ + banner + กลับ)
 function editP(pid){
   const P=structuredClone(D.projects.find(x=>x.id==pid)||{title:'',description:'',open:true,bookAny:false,webhook:'',criteria:['ความเข้าใจตัวละคร','การโรลเพลย์','ความรับผิดชอบ'],
     fields:[{id:uid(),label:'อายุ',type:'number',required:true,options:[]},{id:uid(),label:'บทบาท',type:'select',required:true,options:[]},{id:uid(),label:'ประสบการณ์โรลเพลย์',type:'textarea',required:true,options:[]}]});
   P.booking={on:false,from:'',to:'',openFrom:'',openTo:'',start:'18:00',end:'22:00',perDay:5,mins:30,days:[0,1,2,3,4,5,6],over:{},...P.booking};
-  const B=P.booking,open=new Set([P.id?'bk':'info']);
+  const B=P.booking,OT=['select','radio','checkbox'],$$=q=>document.querySelectorAll(q);
+  const SEC=[['info','ข้อมูล'],['bk','คิวสัมภาษณ์'],['form','ฟอร์มสมัคร'],['dc','Discord']];
+  let sec=P.id?'bk':'info',adv=false;
   // banner: undefined = ไม่เปลี่ยน, '' = ลบ, data URL = รูปใหม่
   let banner;
   const bsrc=()=>banner!==undefined?banner:P.bannerAt?`/api/banner/${P.id}?v=${P.bannerAt}`:'';
   const sync=()=>{P.title=$('#pt').value;P.description=$('#pd').value;P.open=$('#po').checked;P.bookAny=$('#pk').checked;P.webhook=$('#pw').value;
     B.on=$('#bon').checked;for(const k of ['from','to','openFrom','openTo','start','end','perDay','mins'])B[k]=$('#b_'+k).value;
-    B.days=[...dlg.querySelectorAll('[data-wd]:checked')].map(x=>+x.dataset.wd);P.hooks={apply:$('#pwa').value,book:$('#pwb').value,result:$('#pwr').value};
+    B.days=[...$$('[data-wd]:checked')].map(x=>+x.dataset.wd);P.hooks={apply:$('#pwa').value,book:$('#pwb').value,result:$('#pwr').value};
     P.criteria=$('#pc').value.split('\n').map(s=>s.trim()).filter(Boolean);
-    P.fields=[...dlg.querySelectorAll('.fr')].map(r=>({id:r.dataset.id,label:r.querySelector('.fl').value,type:r.querySelector('.ft').value,required:r.querySelector('.fq').checked,
+    P.fields=[...$$('.fr')].map(r=>({id:r.dataset.id,label:r.querySelector('.fl').value,type:r.querySelector('.ft').value,required:r.querySelector('.fq').checked,
       options:[...r.querySelectorAll('.fo-i')].map(x=>x.value)}))};
-  const OT=['select','radio','checkbox'];
   const OPT=(f,i)=>OT.includes(f.type)?`<label>ตัวเลือก</label>${M(f.options.length?f.options:[''],(o,j)=>`<div class="optrow"><input class="fo-i" value="${esc(o)}" placeholder="ตัวเลือกที่ ${j+1}" aria-label="ตัวเลือกที่ ${j+1}"><button class="g" data-ro="${i}:${j}" aria-label="ลบตัวเลือกที่ ${j+1}">✕</button></div>`)}<button class="g" data-ao="${i}">+ เพิ่มตัวเลือก</button>`:'';
   const inp=(k,l,t)=>`<div><label for="b_${k}">${l}</label><input id="b_${k}" type="${t}" min="0" value="${esc(B[k])}"></div>`;
-  const sec=(k,title,body)=>`<details class="card" data-k="${k}" ${open.has(k)?'open':''}><summary>${title}</summary>${body}</details>`;
+  const show=k=>{sec=k;$$('[data-sec]').forEach(x=>x.hidden=x.dataset.sec!==k);
+    $$('[data-go]').forEach(x=>x.dataset.go===k?x.setAttribute('aria-current','page'):x.removeAttribute('aria-current'))};
   const paint=()=>{
-    dlg.querySelectorAll('details[data-k]').forEach(d=>d.open?open.add(d.dataset.k):open.delete(d.dataset.k));
-    dlg.innerHTML=`<h2>${P.id?'แก้ไขโปรเจค':'โปรเจคใหม่'}</h2>
-    <details class="card" data-k="info" ${open.has('info')?'open':''}><summary>ข้อมูลโปรเจค</summary><label>ชื่อโปรเจค</label><input id="pt" value="${esc(P.title)}"><label>คำอธิบาย</label><textarea id="pd">${esc(P.description)}</textarea>
-    <label for="bf">รูป Banner (แนะนำรูปแนวนอน)</label>${bsrc()?`<img class="bprev" src="${esc(bsrc())}" alt="ตัวอย่าง banner"><button class="g sm" id="brm">ลบรูป</button>`:''}<input type="file" id="bf" accept="image/jpeg,image/png,image/webp">
-    <label class="opt"><input type="checkbox" id="po" ${P.open?'checked':''}>เปิดรับสมัคร</label>
-    <label class="opt"><input type="checkbox" id="pk" ${P.bookAny?'checked':''}>ให้จองคิวสัมภาษณ์ได้ทันทีหลังสมัคร (ไม่เลือก = ต้องให้แอดมินเปลี่ยนสถานะเป็น "รอสัมภาษณ์" ก่อน)</label>
-    </details>
-    ${sec('bk','คิวสัมภาษณ์',`<label class="opt"><input type="checkbox" id="bon" ${B.on?'checked':''}>เปิดให้ผู้สมัครจองคิว</label>
-      <div id="bbox" ${B.on?'':'hidden'}>
-      <div class="row">${inp('from','สัมภาษณ์ตั้งแต่วันที่','date')}${inp('to','ถึงวันที่','date')}</div>
-      <div class="row">${inp('start','เวลาเริ่มเร็วสุด','time')}${inp('end','เวลาเริ่มช้าสุด','time')}</div>
-      <div class="row">${inp('perDay','รับวันละ (คน)','number')}${inp('mins','แต่ละคิวห่างกัน (นาที)','number')}</div>
-      <label>วันที่รับ</label><div class="chips">${M(['อา','จ','อ','พ','พฤ','ศ','ส'],(n,i)=>`<label class="opt"><input type="checkbox" data-wd="${i}" ${B.days.includes(i)?'checked':''}>${n}</label>`)}</div>
-      <details data-k="adv" ${open.has('adv')?'open':''}><summary>ตั้งค่าเพิ่มเติม</summary>
-      <div class="row">${inp('openFrom','กดจองได้ตั้งแต่','datetime-local')}${inp('openTo','กดจองได้ถึง','datetime-local')}</div>
-      <p class="mu">เว้นว่าง = ไม่จำกัด</p>
-      <label>กำหนดจำนวนเฉพาะวัน (ใส่ 0 = ปิดวันนั้น)</label><div class="row"><div><input type="date" id="od" aria-label="วันที่"></div><div><input type="number" id="on" min="0" placeholder="จำนวนคน" aria-label="จำนวนคน"></div><button class="g" id="oa">เพิ่ม</button></div>
-      <div class="chips">${M(Object.entries(B.over).sort(),([d,n])=>`<button class="g sm" data-od="${d}">${d} : ${n} คน ✕</button>`)}</div></details></div>`)}
-    ${sec('dc','Discord ของโปรเจคนี้ (ไม่บังคับ)',`<label>Webhook ของโปรเจค (เว้นว่าง = ใช้ค่าในหน้าตั้งค่า)</label><input id="pw" value="${esc(P.webhook)}">
-      <label>เฉพาะใบสมัครใหม่</label><input id="pwa" value="${esc((P.hooks||{}).apply||'')}"><label>เฉพาะการจองคิว</label><input id="pwb" value="${esc((P.hooks||{}).book||'')}"><label>เฉพาะประกาศผล</label><input id="pwr" value="${esc((P.hooks||{}).result||'')}">`)}
-    <details class="card" data-k="form" ${open.has('form')?'open':''}><summary>ฟอร์มสมัครและการให้คะแนน</summary>
-    <label>หัวข้อให้คะแนน (บรรทัดละ 1 ข้อ)</label><textarea id="pc" style="min-height:80px">${esc(P.criteria.join('\n'))}</textarea>
-    <h3 style="margin-top:20px">คำถามในฟอร์มสมัคร <small class="mu">(ชื่อ + Discord ถามให้อัตโนมัติ)</small></h3>
-    ${M(P.fields,(f,i)=>`<div class="card fr" data-id="${f.id}"><div class="row"><div style="flex:3"><label>คำถาม</label><input class="fl" value="${esc(f.label)}"></div>
-      <div><label>ประเภท</label><select class="ft">${M(Object.entries(TY),([k,v])=>`<option value="${k}" ${f.type==k?'selected':''}>${v}</option>`)}</select></div></div>
-      ${OPT(f,i)}
-      <div class="row" style="align-items:center"><label class="opt"><input type="checkbox" class="fq" ${f.required?'checked':''}>จำเป็นต้องตอบ</label>
-      <button class="g" data-mv="${i}:-1">↑</button><button class="g" data-mv="${i}:1">↓</button><button class="d" data-rm="${i}">ลบ</button></div></div>`)}
-    <button class="g" id="af">+ เพิ่มคำถาม</button>
-    </details>
-    <p id="pe" class="bad"></p><div class="row bar"><button id="ps">บันทึก</button><button class="g" id="pc2">ยกเลิก</button>${P.id?'<button class="d" id="pdel">ลบโปรเจค</button>':''}</div>`;
-    dlg.querySelectorAll('[data-mv]').forEach(b=>b.onclick=()=>{sync();const[i,d]=b.dataset.mv.split(':').map(Number),j=i+d;if(P.fields[j]){[P.fields[i],P.fields[j]]=[P.fields[j],P.fields[i]];paint()}});
-    dlg.querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>{sync();P.fields.splice(+b.dataset.rm,1);paint()});
-    dlg.querySelectorAll('.ft').forEach(x=>x.onchange=()=>{sync();paint()});
-    dlg.querySelectorAll('[data-ao]').forEach(b=>b.onclick=()=>{sync();const i=+b.dataset.ao;P.fields[i].options.push('');paint();const r=dlg.querySelectorAll('.fr')[i].querySelectorAll('.fo-i');r[r.length-1].focus()});
-    dlg.querySelectorAll('[data-ro]').forEach(b=>b.onclick=()=>{sync();const[i,j]=b.dataset.ro.split(':').map(Number);P.fields[i].options.splice(j,1);paint()});
-    dlg.querySelectorAll('.fo-i').forEach(x=>x.onkeydown=e=>{if(e.key=='Enter'){e.preventDefault();x.closest('.fr').querySelector('[data-ao]').click()}});
+    if($('#adv'))adv=$('#adv').open;
+    $('#app').innerHTML=`<div class="edit">
+    <header class="top has-banner"><h1>${esc(P.title||'โปรเจคใหม่')}</h1>
+      ${bsrc()?`<img class="hero" src="${esc(bsrc())}" alt="">`:'<span class="hero noimg" aria-hidden="true"></span>'}
+      <button class="btn soft back" id="back">${IC.back}กลับ</button></header>
+    <nav class="tabs sec" aria-label="หมวดตั้งค่า">${M(SEC,([k,v])=>`<button data-go="${k}">${v}</button>`)}</nav>
+
+    <div class="egrid" data-sec="info">
+      <section class="panel"><h2>รายละเอียด</h2><label for="pt">ชื่อโปรเจค</label><input id="pt" value="${esc(P.title)}"><label for="pd">คำอธิบาย</label><textarea id="pd" rows="8">${esc(P.description)}</textarea></section>
+      <section class="panel"><h2>Banner และการรับสมัคร</h2>
+        <label for="bf">รูป Banner (แนะนำรูปแนวนอน)</label>${bsrc()?`<img class="bprev" src="${esc(bsrc())}" alt="ตัวอย่าง banner"><button class="g sm" id="brm">ลบรูป</button>`:''}<input type="file" id="bf" accept="image/jpeg,image/png,image/webp">
+        <label class="opt"><input type="checkbox" id="po" ${P.open?'checked':''}>เปิดรับสมัคร</label>
+        <label class="opt"><input type="checkbox" id="pk" ${P.bookAny?'checked':''}>ให้จองคิวสัมภาษณ์ได้ทันทีหลังสมัคร (ไม่เลือก = ต้องให้แอดมินเปลี่ยนสถานะเป็น "รอสัมภาษณ์" ก่อน)</label></section>
+    </div>
+
+    <div class="egrid" data-sec="bk">
+      <section class="panel"><h2>คิวสัมภาษณ์</h2><label class="opt"><input type="checkbox" id="bon" ${B.on?'checked':''}>เปิดให้ผู้สมัครจองคิว</label>
+        <div class="bbox" ${B.on?'':'hidden'}>
+        <div class="row">${inp('from','สัมภาษณ์ตั้งแต่วันที่','date')}${inp('to','ถึงวันที่','date')}</div>
+        <div class="row">${inp('start','เวลาเริ่มเร็วสุด','time')}${inp('end','เวลาเริ่มช้าสุด','time')}</div>
+        <div class="row">${inp('perDay','รับวันละ (คน)','number')}${inp('mins','แต่ละคิวห่างกัน (นาที)','number')}</div></div></section>
+      <section class="panel bbox" ${B.on?'':'hidden'}><h2>วันที่รับ</h2><div class="chips">${M(['อา','จ','อ','พ','พฤ','ศ','ส'],(n,i)=>`<label class="opt"><input type="checkbox" data-wd="${i}" ${B.days.includes(i)?'checked':''}>${n}</label>`)}</div>
+        <details id="adv" ${adv?'open':''}><summary>ตั้งค่าเพิ่มเติม</summary>
+        <div class="row">${inp('openFrom','กดจองได้ตั้งแต่','datetime-local')}${inp('openTo','กดจองได้ถึง','datetime-local')}</div>
+        <p class="mu">เว้นว่าง = ไม่จำกัด</p>
+        <label>กำหนดจำนวนเฉพาะวัน (ใส่ 0 = ปิดวันนั้น)</label><div class="row"><div><input type="date" id="od" aria-label="วันที่"></div><div><input type="number" id="on" min="0" placeholder="จำนวนคน" aria-label="จำนวนคน"></div><button class="g" id="oa">เพิ่ม</button></div>
+        <div class="chips">${M(Object.entries(B.over).sort(),([d,n])=>`<button class="g sm" data-od="${d}">${d} : ${n} คน ✕</button>`)}</div></details></section>
+    </div>
+
+    <div class="egrid aside" data-sec="form">
+      <section class="panel"><h2>การให้คะแนน</h2><label for="pc">หัวข้อให้คะแนน (บรรทัดละ 1 ข้อ)</label><textarea id="pc" rows="7">${esc(P.criteria.join('\n'))}</textarea></section>
+      <section class="panel"><h2>คำถามในฟอร์มสมัคร</h2><p class="mu">ชื่อ + Discord ถามให้อัตโนมัติ</p>
+      ${M(P.fields,(f,i)=>`<div class="card fr" data-id="${f.id}"><div class="row"><div style="flex:3"><label>คำถาม</label><input class="fl" value="${esc(f.label)}"></div>
+        <div><label>ประเภท</label><select class="ft">${M(Object.entries(TY),([k,v])=>`<option value="${k}" ${f.type==k?'selected':''}>${v}</option>`)}</select></div></div>
+        ${OPT(f,i)}
+        <div class="row" style="align-items:center"><label class="opt"><input type="checkbox" class="fq" ${f.required?'checked':''}>จำเป็นต้องตอบ</label>
+        <button class="g" data-mv="${i}:-1" aria-label="เลื่อนขึ้น">↑</button><button class="g" data-mv="${i}:1" aria-label="เลื่อนลง">↓</button><button class="d" data-rm="${i}">ลบ</button></div></div>`)}
+      <button class="g" id="af">+ เพิ่มคำถาม</button></section>
+    </div>
+
+    <section class="panel" data-sec="dc"><h2>Discord ของโปรเจคนี้ <small class="mu">(ไม่บังคับ)</small></h2>
+      <label for="pw">Webhook ของโปรเจค (เว้นว่าง = ใช้ค่าในหน้าตั้งค่า)</label><input id="pw" value="${esc(P.webhook)}">
+      <label for="pwa">เฉพาะใบสมัครใหม่</label><input id="pwa" value="${esc((P.hooks||{}).apply||'')}"><label for="pwb">เฉพาะการจองคิว</label><input id="pwb" value="${esc((P.hooks||{}).book||'')}"><label for="pwr">เฉพาะประกาศผล</label><input id="pwr" value="${esc((P.hooks||{}).result||'')}"></section>
+
+    <div class="savebar"><div>${P.id?'<button class="d" id="pdel">ลบโปรเจค</button>':''}<p id="pe" class="bad" role="alert"></p><button class="g" id="cancel">ยกเลิก</button><button id="ps">บันทึก</button></div></div></div>`;
+    show(sec);
+    $$('[data-go]').forEach(b=>b.onclick=()=>{show(b.dataset.go);scrollTo(0,0)});
+    $('#pt').oninput=e=>$('.edit h1').textContent=e.target.value||'โปรเจคใหม่';
+    $$('[data-mv]').forEach(b=>b.onclick=()=>{sync();const[i,d]=b.dataset.mv.split(':').map(Number),j=i+d;if(P.fields[j]){[P.fields[i],P.fields[j]]=[P.fields[j],P.fields[i]];paint()}});
+    $$('[data-rm]').forEach(b=>b.onclick=()=>{sync();P.fields.splice(+b.dataset.rm,1);paint()});
+    $$('.ft').forEach(x=>x.onchange=()=>{sync();paint()});
+    $$('[data-ao]').forEach(b=>b.onclick=()=>{sync();const i=+b.dataset.ao;P.fields[i].options.push('');paint();const r=$$('.fr')[i].querySelectorAll('.fo-i');r[r.length-1].focus()});
+    $$('[data-ro]').forEach(b=>b.onclick=()=>{sync();const[i,j]=b.dataset.ro.split(':').map(Number);P.fields[i].options.splice(j,1);paint()});
+    $$('.fo-i').forEach(x=>x.onkeydown=e=>{if(e.key=='Enter'){e.preventDefault();x.closest('.fr').querySelector('[data-ao]').click()}});
     $('#af').onclick=()=>{sync();P.fields.push({id:uid(),label:'',type:'text',required:false,options:[]});paint()};
     $('#bf').onchange=async e=>{const f=e.target.files[0];if(!f)return;sync();
       try{banner=await shrink(f);paint()}catch{$('#pe').textContent='เปิดรูปนี้ไม่ได้ ลองใช้ JPG หรือ PNG'}};
     if($('#brm'))$('#brm').onclick=()=>{sync();banner='';paint()};
-    $('#bon').onchange=e=>$('#bbox').hidden=!e.target.checked;
+    $('#bon').onchange=e=>$$('.bbox').forEach(x=>x.hidden=!e.target.checked);
     $('#oa').onclick=()=>{sync();const d=$('#od').value,n=$('#on').value;if(d&&n!==''){B.over[d]=+n;paint()}};
-    dlg.querySelectorAll('[data-od]').forEach(x=>x.onclick=()=>{sync();delete B.over[x.dataset.od];paint()});
-    if(P.id)$('#pdel').onclick=async()=>{if(confirm('ลบโปรเจคนี้พร้อมใบสมัครทั้งหมด?')){await call('/projects/'+P.id,'DELETE');await reload();dlg.close();draw()}};
-    $('#ps').onclick=async()=>{sync();
+    $$('[data-od]').forEach(x=>x.onclick=()=>{sync();delete B.over[x.dataset.od];paint()});
+    if(P.id)$('#pdel').onclick=async()=>{if(confirm('ลบโปรเจคนี้พร้อมใบสมัครทั้งหมด?')){await call('/projects/'+P.id,'DELETE');await reload();leave()}};
+    $('#ps').onclick=async e=>{sync();
       P.fields.forEach(f=>{f.options=OT.includes(f.type)?f.options.map(o=>o.trim()).filter(Boolean):[]});
-      const err=B.on&&(!B.from||!B.to||B.from>B.to||B.start>B.end||!(+B.perDay>0))?'ตั้งค่าคิวไม่ครบ: เช็ควันที่ เวลา และจำนวนคนต่อวัน':!P.title.trim()?'กรุณาใส่ชื่อโปรเจค':P.fields.some(f=>!f.label.trim())?'ทุกคำถามต้องมีข้อความคำถาม':P.fields.some(f=>OT.includes(f.type)&&!f.options.length)?'คำถามแบบเลือกต้องมีตัวเลือกอย่างน้อย 1 ข้อ':'';
-      if(err){$('#pe').textContent=err;return}
-      const saved=await call('/projects','POST',P);P.id=saved.id;
-      if(banner!==undefined){const r=await call('/projects/'+saved.id+'/banner','POST',{data:banner});if(r.error){$('#pe').textContent=r.error;await reload();return}}
-      await reload();dlg.close();draw()};
-    $('#pc2').onclick=()=>dlg.close();
+      const [at,err]=B.on&&(!B.from||!B.to||B.from>B.to||B.start>B.end||!(+B.perDay>0))?['bk','ตั้งค่าคิวไม่ครบ: เช็ควันที่ เวลา และจำนวนคนต่อวัน']:!P.title.trim()?['info','กรุณาใส่ชื่อโปรเจค']:P.fields.some(f=>!f.label.trim())?['form','ทุกคำถามต้องมีข้อความคำถาม']:P.fields.some(f=>OT.includes(f.type)&&!f.options.length)?['form','คำถามแบบเลือกต้องมีตัวเลือกอย่างน้อย 1 ข้อ']:[];
+      if(err){show(at);$('#pe').textContent=err;return}
+      const btn=e.currentTarget;btn.disabled=true; // กันกดซ้ำจนได้โปรเจคซ้อน
+      try{
+        const saved=await call('/projects','POST',P);if(!saved.id)throw new Error();P.id=saved.id;
+        if(banner!==undefined){const r=await call('/projects/'+saved.id+'/banner','POST',{data:banner});if(r.error){$('#pe').textContent=r.error;await reload();return}}
+        await reload();leave();
+      }catch(x){if(x!==0)$('#pe').textContent='บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง'}
+      finally{btn.disabled=false}};
+    $('#back').onclick=$('#cancel').onclick=()=>{if(!dirty()||confirm('ยังไม่ได้บันทึก ออกจากหน้านี้ใช่ไหม'))leave()};
   };
-  dlg.innerHTML='';paint();dlg.showModal();
+  const leave=()=>{onbeforeunload=null;fresh=true;draw();scrollTo(0,0)};
+  paint();sync();
+  const orig=JSON.stringify(P),dirty=()=>{sync();return banner!==undefined||JSON.stringify(P)!==orig};
+  onbeforeunload=e=>{if(dirty())e.preventDefault()};
+  scrollTo(0,0);
 }
 
 // ย่อรูปในเบราว์เซอร์ก่อนอัปโหลด กว้างสุด 1200px

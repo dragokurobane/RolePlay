@@ -1,9 +1,11 @@
 import { DurableObject } from 'cloudflare:workers';
 import crypto from 'node:crypto';
 import { Buffer } from 'node:buffer';
+import * as bot from './bot.js';
+import * as msg from './messages.js';
 
 let db, storage, ADMIN_USER, ADMIN_PASS, SECRET, saved = new Map();
-let DISCORD_ID, DISCORD_SECRET, SESSION_KEY;
+let DISCORD_ID, DISCORD_SECRET, SESSION_KEY, BOT_TOKEN, PUBLIC_KEY;
 
 // ---------- router เล็กๆ แทน express ----------
 const routes = [];
@@ -48,17 +50,42 @@ const cookies = r => Object.fromEntries((r.headers.cookie || '').split(';').map(
 const auth = (q, s, n) => okToken(cookies(q).adm) ? n() : s.status(401).json({ error: 'unauthorized' });
 const hook = async (url, body) => {
   if (!url) return false;
-  try { return (await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).ok; } catch { return false; }
+  try { return (await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(2500) })).ok; } catch { return false; }
 };
 const hookUrl = (p, k) => p?.hooks?.[k] || p?.webhook || db.settings.hooks?.[k] || db.settings.webhook;
 const cleanHooks = h => ({ apply: String(h?.apply || ''), book: String(h?.book || ''), result: String(h?.result || '') });
-const mention = d => /^\d{15,25}$/.test(d) ? `<@${d}>` : `**${d}**`;
 const NO_PING = { parse: [] };
 const ST = { pending: 'รอตรวจใบสมัคร', interview: 'รอสัมภาษณ์', passed: 'ผ่านการคัดเลือก', waitlist: 'อยู่ในรายชื่อสำรอง', failed: 'ไม่ผ่านการคัดเลือก' };
 const when = t => new Date(t).toLocaleString('th-TH', { timeZone: 'Asia/Bangkok', dateStyle: 'full', timeStyle: 'short' });
 const findApp = c => db.apps.find(x => x.code === String(c || '').toUpperCase());
 const projOf = a => db.projects.find(x => x.id === a.projectId) || { fields: [] };
 const canBook = (a, p) => a.status === 'interview' || (p.bookAny && a.status === 'pending');
+
+// ---------- การแจ้งเตือน (ใช้ร่วมกันทั้งเว็บและบอท) ----------
+// ping ได้เฉพาะเจ้าของใบสมัคร ชื่อที่กรอกมาจะ ping คนอื่นไม่ได้
+const toApplicant = (a, text) => /^\d{15,25}$/.test(a.userId || '')
+  ? { content: `<@${a.userId}>\n${text}`, allowed_mentions: { users: [a.userId] } }
+  : { content: text, allowed_mentions: NO_PING };
+const notifyApply = (p, a) => hook(hookUrl(p, 'apply'), { content: msg.applied(a.name, p.title), allowed_mentions: NO_PING });
+async function publish(a, status, result) {
+  const p = projOf(a);
+  Object.assign(a, { status: status || a.status, result: result ?? a.result, published: true });
+  await save();
+  return hook(hookUrl(p, 'result'), toApplicant(a, msg.result(a.name, p.title, a.status, ST[a.status], a.result)));
+}
+async function createApp(p, u, name, answers = {}) {
+  if (db.apps.some(x => x.projectId === p.id && x.userId === u.id)) return { status: 409, error: 'คุณสมัครโปรเจคนี้แล้ว ดูได้ที่คลังโปรเจค' };
+  if (!String(name || '').trim()) return { status: 400, error: 'กรุณากรอกชื่อ' };
+  const clean = {};
+  for (const f of p.fields) {
+    clean[f.id] = String(answers[f.id] ?? '').slice(0, 3000);
+    if (f.required && !clean[f.id].trim()) return { status: 400, error: `กรุณากรอก "${f.label}"` };
+  }
+  const a = { id: id(), code: code(), projectId: p.id, userId: u.id, name: String(name).slice(0, 100), discord: u.username, answers: clean, status: 'pending', scores: {}, notes: '', result: '', published: false, slotAt: null, at: Date.now() };
+  db.apps.push(a);
+  await save();
+  return { app: a };
+}
 
 // ---------- จองคิว (เวลาไทย) ----------
 const ts = (d, t) => Date.parse(`${d}T${t}:00+07:00`);
@@ -86,6 +113,7 @@ function cleanBooking(b = {}) {
   return {
     on: !!b.on && !!date(b.from) && !!date(b.to), from: date(b.from), to: date(b.to), openFrom: stamp(b.openFrom), openTo: stamp(b.openTo),
     start: time(b.start, '18:00'), end: time(b.end, '22:00'), perDay: num(b.perDay), mins: num(b.mins),
+    room: String(b.room || '').trim().slice(0, 80), late: num(b.late ?? 15),
     days: (b.days || []).map(Number), over: Object.fromEntries(Object.entries(b.over || {}).filter(([d]) => date(d)).map(([d, n]) => [d, num(n)]))
   };
 }
@@ -195,18 +223,10 @@ app.post('/api/apply', member(async (q, s, u) => {
   const { projectId, name, answers = {} } = q.body;
   const p = db.projects.find(x => x.id === projectId && x.open);
   if (!p) return s.status(400).json({ error: 'โปรเจคนี้ปิดรับสมัครแล้ว' });
-  if (db.apps.some(x => x.projectId === p.id && x.userId === u.id)) return s.status(409).json({ error: 'คุณสมัครโปรเจคนี้แล้ว ดูได้ที่คลังโปรเจค' });
-  if (!String(name || '').trim()) return s.status(400).json({ error: 'กรุณากรอกชื่อ' });
-  const clean = {};
-  for (const f of p.fields) {
-    clean[f.id] = String(answers[f.id] ?? '').slice(0, 3000);
-    if (f.required && !clean[f.id].trim()) return s.status(400).json({ error: `กรุณากรอก "${f.label}"` });
-  }
-  const a = { id: id(), code: code(), projectId, userId: u.id, name: String(name).slice(0, 100), discord: u.username, answers: clean, status: 'pending', scores: {}, notes: '', result: '', published: false, slotAt: null, at: Date.now() };
-  db.apps.push(a);
-  await save();
-  await hook(hookUrl(p, 'apply'), { content: `📝 ใบสมัครใหม่ **${p.title}** — ${a.name} (${a.discord} · <@${u.id}>) รหัส ${a.code}`, allowed_mentions: NO_PING });
-  s.json({ id: a.id });
+  const made = await createApp(p, u, name, answers);
+  if (made.error) return s.status(made.status).json({ error: made.error });
+  await notifyApply(p, made.app);
+  s.json({ id: made.app.id });
 }));
 
 // ผูกใบสมัครที่สมัครไว้ก่อนมีระบบล็อกอิน เข้ากับบัญชี Discord
@@ -235,7 +255,7 @@ app.post('/api/book', member(async (q, s, u) => {
   if (day.taken.some(t => Math.abs(ts(date, t) - at) < info.mins * 6e4)) return fail(`เวลานี้ชนกับคิวอื่น ต้องห่างกันอย่างน้อย ${info.mins} นาที`);
   a.slotAt = at;
   await save();
-  await hook(hookUrl(p, 'book'), { content: `📅 ${a.name} (${a.discord}) จองสัมภาษณ์ ${p.title} — ${when(at)}`, allowed_mentions: NO_PING });
+  await hook(hookUrl(p, 'book'), toApplicant(a, msg.appointment(a.name, at, p.booking.room, p.booking.late ?? 15)));
   s.json({ ok: 1 });
 }));
 
@@ -254,8 +274,19 @@ app.post('/api/login', async (q, s) => {
 
 const admin = m => (path, h) => on(m, '/api/admin' + path, (q, s) => auth(q, s, () => h(q, s)));
 const A = { get: admin('GET'), post: admin('POST'), put: admin('PUT'), patch: admin('PATCH'), delete: admin('DELETE') };
-A.get('/data', (q, s) => s.json(db));
-A.put('/settings', async (q, s) => { db.settings = { siteName: String(q.body.siteName || '').slice(0, 80) || 'AbyssProject', webhook: String(q.body.webhook || ''), hooks: cleanHooks(q.body.hooks) }; await save(); s.json({ ok: 1 }); });
+A.get('/data', (q, s) => s.json({ ...db, botEnv: { appId: DISCORD_ID, token: !!BOT_TOKEN, key: !!PUBLIC_KEY } }));
+A.put('/settings', async (q, s) => { db.settings = { ...db.settings, siteName: String(q.body.siteName || '').slice(0, 80) || 'AbyssProject', webhook: String(q.body.webhook || ''), hooks: cleanHooks(q.body.hooks) }; await save(); s.json({ ok: 1 }); });
+A.post('/bot', async (q, s) => {
+  const snowflake = v => /^\d{15,25}$/.test(String(v || '').trim()) ? String(v).trim() : '';
+  const bot_ = { guildId: snowflake(q.body.guildId), staffRole: snowflake(q.body.staffRole) };
+  if (!bot_.guildId) return s.status(400).json({ error: 'ใส่ Server ID ให้ถูกต้อง (ตัวเลข 15-25 หลัก)' });
+  db.settings.bot = bot_;
+  await save();
+  if (!DISCORD_ID || !BOT_TOKEN || !PUBLIC_KEY) return s.status(400).json({ error: 'บันทึกแล้ว แต่ยังขาด Secret: DISCORD_CLIENT_ID, DISCORD_BOT_TOKEN, DISCORD_PUBLIC_KEY' });
+  try { await bot.register(BOT_TOKEN, DISCORD_ID, bot_.guildId); }
+  catch (e) { console.error(e); return s.status(400).json({ error: 'ติดตั้งคำสั่งไม่สำเร็จ ตรวจว่าเชิญบอทเข้าเซิร์ฟเวอร์แล้ว และ Token ถูกต้อง' }); }
+  s.json({ ok: 1 });
+});
 A.post('/test', async (q, s) => s.json({ sent: await hook(String(q.body?.url || db.settings.webhook), { content: '✅ ทดสอบ webhook จากหลังบ้านสำเร็จ' }) }));
 A.post('/projects', async (q, s) => {
   const b = q.body; let p = db.projects.find(x => x.id === b.id);
@@ -287,15 +318,7 @@ A.patch('/apps/:id', async (q, s) => {
 A.delete('/apps/:id', async (q, s) => { db.apps = db.apps.filter(x => x.id !== q.params.id); await save(); s.json({ ok: 1 }); });
 A.post('/apps/:id/discord', async (q, s) => {
   const a = db.apps.find(x => x.id === q.params.id); if (!a) return s.sendStatus(404);
-  const p = projOf(a);
-  Object.assign(a, { status: q.body.status || a.status, result: q.body.result ?? a.result, published: true });
-  await save();
-  const sent = await hook(hookUrl(p, 'result'), {
-    content: mention(a.userId || a.discord),
-    allowed_mentions: { parse: ['users'] },
-    embeds: [{ title: `ผลการสมัคร: ${p.title}`, description: `**สถานะ:** ${ST[a.status]}\n\n${a.result || ''}`, color: a.status === 'passed' ? 0x5fd08a : a.status === 'failed' ? 0xef6b73 : 0xe9b44c }]
-  });
-  s.json({ sent });
+  s.json({ sent: await publish(a, q.body.status, q.body.result) });
 });
 // นำเข้าข้อมูลเดิมจาก Neon (แทนที่ข้อมูลปัจจุบันทั้งหมด)
 A.post('/import', async (q, s) => {
@@ -319,10 +342,27 @@ export class Store extends DurableObject {
     DISCORD_ID = env.DISCORD_CLIENT_ID || '';
     DISCORD_SECRET = env.DISCORD_CLIENT_SECRET || '';
     SESSION_KEY = env.SECRET || DISCORD_SECRET;
+    BOT_TOKEN = env.DISCORD_BOT_TOKEN || '';
+    PUBLIC_KEY = env.DISCORD_PUBLIC_KEY || '';
     ctx.blockConcurrencyWhile(load);
+  }
+  async interaction(req, url) {
+    const body = await req.text();
+    if (!await bot.verify(PUBLIC_KEY, req.headers, body)) return new Response('bad signature', { status: 401 });
+    const i = JSON.parse(body);
+    try {
+      return Response.json(await bot.handle(i, {
+        db, save, storage, createApp, notifyApply, publish, mine,
+        origin: url.origin, token: BOT_TOKEN, appId: DISCORD_ID, waitUntil: p => this.ctx.waitUntil(p)
+      }));
+    } catch (e) {
+      console.error(e);
+      return Response.json({ type: 4, data: { content: 'เกิดข้อผิดพลาด ลองใหม่อีกครั้ง', flags: 64 } });
+    }
   }
   async fetch(req) {
     const url = new URL(req.url);
+    if (url.pathname === '/discord/interactions' && req.method === 'POST') return this.interaction(req, url);
     for (const r of routes) {
       const m = r.method === req.method && r.re.exec(url.pathname);
       if (!m) continue;

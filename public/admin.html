@@ -117,7 +117,7 @@ function vProj(){
 function editP(pid){
   const P=structuredClone(D.projects.find(x=>x.id==pid)||{title:'',description:'',open:true,bookAny:false,webhook:'',criteria:['ความเข้าใจตัวละคร','การโรลเพลย์','ความรับผิดชอบ'],
     fields:[{id:uid(),label:'อายุ',type:'number',required:true,options:[]},{id:uid(),label:'บทบาท',type:'select',required:true,options:[]},{id:uid(),label:'ประสบการณ์โรลเพลย์',type:'textarea',required:true,options:[]}]});
-  P.booking={on:false,from:'',to:'',openFrom:'',openTo:'',start:'18:00',end:'22:00',perDay:5,mins:30,days:[0,1,2,3,4,5,6],over:{},...P.booking};
+  P.booking={on:false,from:'',to:'',openFrom:'',openTo:'',start:'18:00',end:'22:00',perDay:5,mins:30,room:'',late:15,days:[0,1,2,3,4,5,6],over:{},...P.booking};
   const B=P.booking,OT=['select','radio','checkbox'],$$=q=>document.querySelectorAll(q);
   const SEC=[['info','ข้อมูล'],['bk','คิวสัมภาษณ์'],['form','ฟอร์มสมัคร'],['dc','Discord']];
   let sec=P.id?'bk':'info',adv=false;
@@ -125,7 +125,7 @@ function editP(pid){
   let banner;
   const bsrc=()=>banner!==undefined?banner:P.bannerAt?`/api/banner/${P.id}?v=${P.bannerAt}`:'';
   const sync=()=>{P.title=$('#pt').value;P.description=$('#pd').value;P.open=$('#po').checked;P.bookAny=$('#pk').checked;P.webhook=$('#pw').value;
-    B.on=$('#bon').checked;for(const k of ['from','to','openFrom','openTo','start','end','perDay','mins'])B[k]=$('#b_'+k).value;
+    B.on=$('#bon').checked;for(const k of ['from','to','openFrom','openTo','start','end','perDay','mins','room','late'])B[k]=$('#b_'+k).value;
     B.days=[...$$('[data-wd]:checked')].map(x=>+x.dataset.wd);P.hooks={apply:$('#pwa').value,book:$('#pwb').value,result:$('#pwr').value};
     P.criteria=$('#pc').value.split('\n').map(s=>s.trim()).filter(Boolean);
     P.fields=[...$$('.fr')].map(r=>({id:r.dataset.id,label:r.querySelector('.fl').value,type:r.querySelector('.ft').value,required:r.querySelector('.fq').checked,
@@ -155,7 +155,8 @@ function editP(pid){
         <div class="bbox" ${B.on?'':'hidden'}>
         <div class="row">${inp('from','สัมภาษณ์ตั้งแต่วันที่','date')}${inp('to','ถึงวันที่','date')}</div>
         <div class="row">${inp('start','เวลาเริ่มเร็วสุด','time')}${inp('end','เวลาเริ่มช้าสุด','time')}</div>
-        <div class="row">${inp('perDay','รับวันละ (คน)','number')}${inp('mins','แต่ละคิวห่างกัน (นาที)','number')}</div></div></section>
+        <div class="row">${inp('perDay','รับวันละ (คน)','number')}${inp('mins','แต่ละคิวห่างกัน (นาที)','number')}</div>
+        <div class="row">${inp('room','ช่องสัมภาษณ์ (ชื่อหรือ ID ห้อง)','text')}${inp('late','มาช้าได้ไม่เกิน (นาที)','number')}</div></div></section>
       <section class="panel bbox" ${B.on?'':'hidden'}><h2>วันที่รับ</h2><div class="chips">${M(['อา','จ','อ','พ','พฤ','ศ','ส'],(n,i)=>`<label class="opt"><input type="checkbox" data-wd="${i}" ${B.days.includes(i)?'checked':''}>${n}</label>`)}</div>
         <details id="adv" ${adv?'open':''}><summary>ตั้งค่าเพิ่มเติม</summary>
         <div class="row">${inp('openFrom','กดจองได้ตั้งแต่','datetime-local')}${inp('openTo','กดจองได้ถึง','datetime-local')}</div>
@@ -226,7 +227,7 @@ async function shrink(file){
 }
 
 function vSet(){
-  const s=D.settings,h=s.hooks||{};
+  const s=D.settings,h=s.hooks||{},bt=s.bot||{},env=D.botEnv||{};
   const W=[['wa','📝 แจ้งใบสมัครใหม่',h.apply],['wb','📅 แจ้งการจองคิว',h.book],['wr','🏁 ประกาศผล (ส่งตอนกดปุ่มในหน้าใบสมัคร)',h.result]];
   $('#main').innerHTML=`<div class="card"><label>ชื่อเว็บ</label><input id="sn" value="${esc(s.siteName)}">
   <h3 style="margin-top:20px">Discord Webhook</h3>
@@ -235,12 +236,22 @@ function vSet(){
   <details><summary>แยกช่องตามเหตุการณ์</summary>${M(W,([id,l,v])=>`<label>${l}</label><div class="row"><div><input id="${id}" value="${esc(v||'')}" placeholder="เว้นว่าง = ใช้ Webhook หลัก"></div><button class="g" data-test="${id}">ทดสอบ</button></div>`)}</details>
   <p class="mu">Discord → ตั้งค่าช่อง → การเชื่อมต่อ → เว็บฮุค → สร้างเว็บฮุค → คัดลอก URL (สร้างแยกกันคนละช่องได้)</p>
   <button id="ss">บันทึก</button><p id="msg"></p></div>
+  <div class="card"><h3>บอท Discord</h3>
+  <p class="mu">ใส่ Secret ใน Cloudflare ให้ครบก่อน (ดู README) แล้วทำตาม 3 ข้อนี้</p>
+  <label for="iu">1. คัดลอกไปวางที่ Developer Portal → General Information → Interactions Endpoint URL</label><input id="iu" readonly value="${esc(location.origin)}/discord/interactions">
+  <p>2. ${env.appId?`<a class="btn soft" target="_blank" rel="noopener" href="https://discord.com/oauth2/authorize?client_id=${esc(env.appId)}&scope=bot+applications.commands&permissions=536873984">เชิญบอทเข้าเซิร์ฟเวอร์</a>`:'<span class="bad">ยังไม่ได้ตั้ง DISCORD_CLIENT_ID</span>'}</p>
+  <div class="row"><div><label for="bg">3. Server ID</label><input id="bg" inputmode="numeric" value="${esc(bt.guildId||'')}"></div><div><label for="br">Role ID ทีมงาน (ไม่บังคับ)</label><input id="br" inputmode="numeric" value="${esc(bt.staffRole||'')}"></div></div>
+  <p class="mu">สถานะ Secret: Bot Token ${env.token?'✓':'✗'} · Public Key ${env.key?'✓':'✗'}</p>
+  <button id="bs">บันทึกและติดตั้งคำสั่งบอท</button><p id="bm" role="status"></p></div>
   <details class="card"><summary>นำเข้าข้อมูลเดิมจาก Neon</summary><p class="mu">เลือกไฟล์ .json ข้อมูลเดิม ข้อมูลในเว็บตอนนี้จะถูกแทนที่ทั้งหมด</p><input type="file" id="imf" accept=".json,application/json"><p id="imm"></p></details>
   `;
   $('#imf').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f||!confirm('แทนที่ข้อมูลทั้งหมดด้วยไฟล์นี้?'))return;
     let d;try{d=JSON.parse(await f.text())}catch{$('#imm').textContent='ไฟล์ไม่ใช่ JSON';$('#imm').className='bad';return}
     const r=await call('/import','POST',d);$('#imm').textContent=r.error||`นำเข้าแล้ว ${r.apps} ใบสมัคร`;$('#imm').className=r.error?'bad':'ok';if(!r.error)await reload()};
   $('#ss').onclick=async()=>{await call('/settings','PUT',{siteName:$('#sn').value,webhook:$('#sw').value,hooks:{apply:$('#wa').value,book:$('#wb').value,result:$('#wr').value}});await reload();$('#msg').textContent='บันทึกแล้ว';$('#msg').className='ok'};
+  $('#bs').onclick=async()=>{const b=$('#bs');b.disabled=true;
+    const r=await call('/bot','POST',{guildId:$('#bg').value,staffRole:$('#br').value});await reload();b.disabled=false;
+    $('#bm').textContent=r.error||'ติดตั้งแล้ว พิมพ์ /panel หรือ /admin ในเซิร์ฟเวอร์ได้เลย';$('#bm').className=r.error?'bad':'ok'};
   document.querySelectorAll('[data-test]').forEach(b=>b.onclick=async()=>{const u=$('#'+b.dataset.test).value.trim();
     if(!u){$('#msg').textContent='ช่องนี้ยังว่าง';$('#msg').className='bad';return}
     const r=await call('/test','POST',{url:u});$('#msg').textContent=r.sent?'ส่งทดสอบสำเร็จ':'ส่งไม่สำเร็จ ตรวจ URL อีกครั้ง';$('#msg').className=r.sent?'ok':'bad'});

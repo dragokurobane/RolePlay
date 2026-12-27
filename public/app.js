@@ -6,7 +6,14 @@ const TZ = 'Asia/Bangkok';
 const fmt = t => new Date(t).toLocaleString('th-TH', { timeZone: TZ, dateStyle: 'full', timeStyle: 'short' });
 const dayLabel = d => new Date(d + 'T12:00+07:00').toLocaleDateString('th-TH', { timeZone: TZ, weekday: 'short', day: 'numeric', month: 'short' });
 
+const line = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>`;
 const icon = {
+  home: line('M4 11 12 4l8 7M6 10v10h12V10M10 20v-6h4v6'),
+  library: line('M4 7h16v13H4zM6 4h12M9 12h6'),
+  interview: line('M4 6h16v14H4zM4 10h16M8 3v5M16 3v5M9 15l2 2 4-4'),
+  arrow: line('M5 12h14M13 6l6 6-6 6'),
+  back: line('M19 12H5M11 6l-6 6 6 6'),
+  check: line('M5 12l5 5 9-10'),
   menu: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" stroke-width="3" stroke-linecap="round" fill="none"/></svg>',
   search: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" stroke="currentColor" stroke-width="3" fill="none"/><path d="m16 16 5 5" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>',
   gear: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M10.3 2h3.4l.5 2.6 1.7.7 2.2-1.5 2.4 2.4-1.5 2.2.7 1.7 2.6.5v3.4l-2.6.5-.7 1.7 1.5 2.2-2.4 2.4-2.2-1.5-1.7.7-.5 2.6h-3.4l-.5-2.6-1.7-.7-2.2 1.5-2.4-2.4 1.5-2.2-.7-1.7-2.6-.5v-3.4l2.6-.5.7-1.7-1.5-2.2 2.4-2.4 2.2 1.5 1.7-.7zM12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z"/></svg>'
@@ -27,14 +34,16 @@ async function api(url, body) {
   } catch { return { error: 'เชื่อมต่อไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่' }; }
 }
 
-function toast(text) {
-  const t = $('#toast'); t.textContent = text; t.hidden = false;
+function toast(text, party) {
+  const t = $('#toast'); t.innerHTML = (party ? icon.check : '') + esc(text); t.hidden = false;
+  if (party) burst();
   clearTimeout(t.timer); t.timer = setTimeout(() => t.hidden = true, 3500);
 }
 
 const thumb = (x, title, cls = 'thumb') => x
   ? `<img class="${cls}" src="${esc(x)}" alt="" loading="lazy">`
   : `<span class="${cls} noimg" aria-hidden="true">${esc([...String(title).trim()].find(c => /[\p{L}\p{N}]/u.test(c)) || '?')}</span>`;
+const cover = (x, title) => `<div class="coverbox">${thumb(x, title, 'cover')}</div>`;
 const badge = st => `<span class="badge ${st}">${ST[st] || st}</span>`;
 const loginBtn = next => S.loginOn
   ? `<a class="btn discord" href="/auth/discord?next=${encodeURIComponent(next)}">เข้าสู่ระบบด้วย Discord</a>`
@@ -44,6 +53,8 @@ const gate = (text, next) => `<section class="empty"><p>${text}</p>${loginBtn(ne
 // ---------- เมนูข้าง: เปิดค้างไว้ ปิดเมื่อกด "ย่อเมนู" / แตะนอกเมนู / Esc ----------
 function setMenu(open) {
   drawer.classList.toggle('open', open);
+  drawer.classList.toggle('intro', open);
+  clearTimeout(drawer.timer); drawer.timer = setTimeout(() => drawer.classList.remove('intro'), 600);
   drawer.inert = !open;
   scrim.hidden = !open;
   top_.inert = app.inert = open;
@@ -57,13 +68,13 @@ addEventListener('keydown', e => { if (e.key === 'Escape' && drawer.classList.co
 function paintDrawer(page) {
   const u = S.user;
   const waiting = S.apps.filter(a => a.booking && !a.booking.closed && !a.slotAt).length;
-  const link = (href, key, label, extra = '') => `<a class="nav" href="${href}" ${page === key ? 'aria-current="page"' : ''}>${label}${extra}</a>`;
+  const link = (href, key, label, i, extra = '') => `<a class="nav" style="--i:${i}" href="${href}" ${page === key ? 'aria-current="page"' : ''}>${icon[key]}${label}${extra}</a>`;
   drawer.innerHTML = `<div class="who">
     ${u ? `<img class="avatar" src="${esc(u.avatar)}" alt=""><p><b>${esc(u.name)}</b><span>@${esc(u.username)}</span></p>`
       : `<span class="avatar noimg" aria-hidden="true">?</span><p><b>ยังไม่เข้าสู่ระบบ</b></p>`}
   </div>
   ${!u && S.loginOn ? loginBtn(location.hash || '#/') : ''}
-  <nav>${link('#/', 'home', 'หน้าแรก')}${link('#/library', 'library', 'คลังโปรเจค')}${link('#/interview', 'interview', 'นัดสัมภาษณ์', waiting ? `<i class="dot">${waiting}</i>` : '')}</nav>
+  <nav>${link('#/', 'home', 'หน้าแรก', 0)}${link('#/library', 'library', 'คลังโปรเจค', 1)}${link('#/interview', 'interview', 'นัดสัมภาษณ์', 2, waiting ? `<i class="dot">${waiting}</i>` : '')}</nav>
   <div class="foot"><a class="nav gear" href="#/settings" aria-label="ตั้งค่า" ${page === 'settings' ? 'aria-current="page"' : ''}>${icon.gear}</a><button class="nav" id="shut">ย่อเมนู</button></div>`;
   $('#shut').onclick = () => setMenu(false);
   if (drawer.classList.contains('open')) drawer.querySelector('[aria-current]')?.focus();
@@ -77,26 +88,26 @@ function header({ title, search, banner, back }) {
     <h1>${esc(title)}</h1>
     ${search !== undefined ? `<label class="search"><input type="search" id="q" placeholder="ค้นหาโปรเจค" aria-label="ค้นหาโปรเจค" value="${esc(query[search])}">${icon.search}</label>` : ''}
     ${banner !== undefined ? thumb(banner, title, 'hero') : ''}
-    ${back ? `<a class="btn back" href="${back}">กลับ</a>` : ''}`;
+    ${back ? `<a class="btn soft back" href="${back}">${icon.back}กลับ</a>` : ''}`;
   $('#menu').onclick = () => setMenu(true);
 }
 
 // ---------- หน้าต่าง ๆ ----------
 function home() {
   header({ title: S.siteName, search: 'home' });
-  app.innerHTML = '<div class="grid" id="list"></div>';
+  app.innerHTML = '<div class="grid enter" id="list"></div>';
   const paint = () => {
     const k = query.home.trim().toLowerCase();
     const list = S.projects.filter(p => (p.title + ' ' + p.description).toLowerCase().includes(k));
-    $('#list').innerHTML = list.length ? M(list, p => {
-      const mineApp = S.apps.find(a => a.projectId === p.id);
-      return `<article class="pcard"><h2>${esc(p.title)}</h2><p class="clamp">${esc(p.description)}</p>
-      <div class="pfoot">${thumb(p.banner, p.title)}<a class="btn stretch" href="#/p/${p.id}" aria-label="เพิ่มเติม: ${esc(p.title)}">เพิ่มเติม</a></div>
-      ${mineApp ? `<span class="applied">สมัครแล้ว</span>` : ''}</article>`;
-    }) : `<p class="empty">${k ? 'ไม่พบโปรเจคที่ค้นหา ลองใช้คำอื่น' : 'ตอนนี้ยังไม่มีโปรเจคที่เปิดรับสมัคร'}</p>`;
+    $('#list').innerHTML = list.length ? list.map((p, i) => {
+      const applied = S.apps.some(a => a.projectId === p.id);
+      return `<a class="pcard glow" style="--i:${i}" href="#/p/${p.id}">${cover(p.banner, p.title)}
+      ${applied ? `<span class="applied">${icon.check}สมัครแล้ว</span>` : ''}
+      <div class="pbody"><h2>${esc(p.title)}</h2><p class="clamp">${esc(p.description)}</p><span class="btn">เพิ่มเติม${icon.arrow}</span></div></a>`;
+    }).join('') : `<p class="empty">${k ? 'ไม่พบโปรเจคที่ค้นหา ลองใช้คำอื่น' : 'ตอนนี้ยังไม่มีโปรเจคที่เปิดรับสมัคร'}</p>`;
   };
   paint();
-  $('#q').oninput = e => { query.home = e.target.value; paint(); };
+  $('#q').oninput = e => { $('#list').classList.remove('enter'); query.home = e.target.value; paint(); };
 }
 
 const closedView = () => {
@@ -165,7 +176,7 @@ function applyForm(pid) {
     const r = await api('/api/apply', { projectId: p.id, name: data.get('name'), answers });
     if (r.error) { $('#er').textContent = r.error; btn.disabled = false; btn.textContent = 'ส่ง'; return; }
     store.set(key, null, 'sessionStorage');
-    toast('ส่งใบสมัครแล้ว');
+    toast('ส่งใบสมัครแล้ว', true);
     location.hash = '#/a/' + r.id;
   };
 }
@@ -175,7 +186,7 @@ function library() {
   if (!S.user) { app.innerHTML = gate('เข้าสู่ระบบเพื่อดูโปรเจคที่คุณสมัครไว้', '#/library'); return; }
   const owned = new Set(S.apps.map(a => a.code));
   const old = (store.get('codes') || []).filter(c => !owned.has(c));
-  app.innerHTML = `<div class="grid" id="list"></div>
+  app.innerHTML = `<div class="grid enter" id="list"></div>
     <details class="claim" ${old.length ? 'open' : ''}><summary>มีรหัสใบสมัครเดิม? เพิ่มเข้าบัญชีนี้</summary>
     <form id="cf" class="inline"><input id="cd" maxlength="6" placeholder="รหัส 6 ตัว" aria-label="รหัสใบสมัคร" autocapitalize="characters" autocomplete="off"><button class="btn">เพิ่ม</button></form>
     ${old.length ? `<p class="mu">พบรหัสที่เคยใช้ในเครื่องนี้ แตะเพื่อเติม: ${M(old, c => `<button class="chip" data-c="${esc(c)}">${esc(c)}</button>`)}</p>` : ''}
@@ -183,20 +194,21 @@ function library() {
   const paint = () => {
     const k = query.library.trim().toLowerCase();
     const list = S.apps.filter(a => [a.project, a.name, a.role].join(' ').toLowerCase().includes(k));
-    $('#list').innerHTML = list.length ? M(list, a => `<article class="pcard"><h2>${esc(a.project)}</h2>
-      <dl><div><dt>ชื่อโรล</dt><dd>${esc(a.name)}</dd></div>${a.role !== null ? `<div><dt>บทบาท</dt><dd>${esc(a.role || '-')}</dd></div>` : ''}<div class="st"><dt>สถานะ</dt><dd>${badge(a.status)}</dd></div></dl>
-      <div class="pfoot">${thumb(a.banner, a.project)}<a class="btn stretch" href="#/a/${a.id}" aria-label="เพิ่มเติม: ${esc(a.project)}">เพิ่มเติม</a></div></article>`)
+    $('#list').innerHTML = list.length ? list.map((a, i) => `<a class="pcard glow" style="--i:${i}" href="#/a/${a.id}">${cover(a.banner, a.project)}
+      <div class="pbody"><h2>${esc(a.project)}</h2>
+      <dl><div><dt>ชื่อโรล</dt><dd>${esc(a.name)}</dd></div>${a.role !== null ? `<div><dt>บทบาท</dt><dd>${esc(a.role || '-')}</dd></div>` : ''}<div><dt>สถานะ</dt><dd>${badge(a.status)}</dd></div></dl>
+      <span class="btn">เพิ่มเติม${icon.arrow}</span></div></a>`).join('')
       : `<p class="empty">${k ? 'ไม่พบโปรเจคที่ค้นหา' : 'ยังไม่มีใบสมัคร <a href="#/">ดูโปรเจคที่เปิดรับ</a>'}</p>`;
   };
   paint();
-  $('#q').oninput = e => { query.library = e.target.value; paint(); };
+  $('#q').oninput = e => { $('#list').classList.remove('enter'); query.library = e.target.value; paint(); };
   document.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { $('#cd').value = b.dataset.c; $('#cd').focus(); });
   $('#cf').onsubmit = async e => {
     e.preventDefault();
     const code = $('#cd').value.trim().toUpperCase(); if (!code) return;
     const r = await api('/api/claim', { code });
     if (r.error) { $('#er').textContent = r.error; return; }
-    toast('เพิ่มใบสมัครแล้ว'); route();
+    toast('เพิ่มใบสมัครแล้ว', true); route();
   };
 }
 
@@ -272,7 +284,7 @@ function booking(box, a, changing = false) {
     ok.disabled = true;
     const r = await api('/api/book', { appId: a.id, date, time });
     if (r.error) { er.textContent = r.error; ok.disabled = false; return; }
-    toast('จองคิวแล้ว'); route();
+    toast('จองคิวแล้ว', true); route();
   };
 }
 

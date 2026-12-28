@@ -91,7 +91,7 @@ const httpsUrl = v => { try { return new URL(v).protocol === 'https:' ? v : ''; 
 function embedOf(d, image) {
   const text = d.body.replaceAll('{user}', d.user ? `<@${d.user}>` : '');
   return {
-    ...(d.title && { title: d.title }), description: cut(text, 4096), color: parseInt(d.color || '7560f5', 16), timestamp: new Date().toISOString(),
+    ...(d.title && { title: d.title }), description: cut(text, 4096), color: parseInt(d.color || 'c8323f', 16), timestamp: new Date().toISOString(),
     ...(image && { image: { url: image } }), ...(d.footer && { footer: { text: d.footer } })
   };
 }
@@ -101,7 +101,7 @@ const cardForm = (type, d) => modal(`em:save:${type}`, 'ออกแบบข้
   labelled('ข้อความ ({user} = สมาชิกที่เลือก)', textInput('body', 2, true, d.body, 4000)),
   labelled('ลิงก์รูปภาพ (ถ้าไม่ได้แนบรูป)', textInput('image', 1, false, d.image, 500)),
   labelled('ข้อความท้ายการ์ด', textInput('footer', 1, false, d.footer, 200)),
-  labelled('สีแถบข้าง เช่น #7560f5', textInput('color', 1, false, d.color && '#' + d.color, 7))
+  labelled('สีแถบข้าง เช่น #c8323f', textInput('color', 1, false, d.color && '#' + d.color, 7))
 ]);
 
 function preview(i, type, d, warning = '') {

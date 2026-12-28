@@ -13,7 +13,7 @@ export const DEFAULTS = {
   failed: { title: '📋・ประกาศผล', body: 'เสียใจด้วยคุณ {name} ไม่ผ่านสัมภาษณ์โปรเจค {project}\nไว้โอกาสหน้านะครับ ♡ แอดมินเป็นกำลังใจให้😊' },
   other: { title: '📋・ประกาศผล', body: 'คุณ {name} โปรเจค {project}\nสถานะ: {status}' }
 };
-export const template = (kind, saved) => ({ image: '', footer: '', color: '7560f5', ...DEFAULTS[kind], ...saved });
+export const template = (kind, saved) => ({ image: '', footer: '', color: 'c8323f', ...DEFAULTS[kind], ...saved });
 
 export function embed(kind, saved, vars) {
   const t = template(kind, saved);

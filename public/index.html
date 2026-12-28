@@ -1,17 +1,21 @@
 <!doctype html>
 <html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#0c0a1d">
+<meta name="theme-color" content="#0b0d14">
+<script src="/theme.js"></script>
 <title>สมัครโปรเจคโรลเพลย์</title>
 <link rel="icon" type="image/png" href="/icon.png"><link rel="apple-touch-icon" href="/icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Chonburi&family=Noto+Sans+Thai:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/style.css"></head>
 <body class="site">
-<header class="top" id="top"></header>
+<header class="appbar">
+<a class="brand" href="#/"><img class="logo" src="/icon.png" alt=""><span id="site">AbyssProject</span></a>
+<nav class="tabs" id="tabs" aria-label="เมนูหลัก"></nav>
+<span id="me"></span>
+<button type="button" class="ib" data-theme-btn aria-label="สลับธีมสว่างหรือมืด" title="สลับธีม"><svg class="sun" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg><svg class="moon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9z"/></svg></button>
+</header>
+<div class="top" id="top"></div>
 <main id="app" class="main" tabindex="-1"><p class="mu">กำลังโหลด…</p></main>
-<div class="scrim" id="scrim" hidden></div>
-<aside class="drawer" id="drawer" aria-label="เมนู" inert></aside>
 <p class="toast" id="toast" role="status" hidden></p>
-<script src="/fx.js"></script>
 <script src="/app.js"></script>
 </body></html>

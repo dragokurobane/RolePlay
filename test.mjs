@@ -54,3 +54,16 @@ assert(post.body.get('files[0]'));
 assert.match(posts.at(-1).url, /webhooks\/app\/tk\/messages\/@original$/);
 assert.match(JSON.parse(posts.at(-1).body).content, /ส่งไปที่/);
 console.log('ok');
+
+// ธีม: ตามเครื่อง → กดสลับแล้วจำ → สลับกลับให้ตรงเครื่องแล้วเลิกจำ
+const { readFileSync } = await import('node:fs');
+const root = { dataset: {} }, kept = {}, on = {};
+const device = { matches: false, addEventListener: (_, f) => on.device = f };
+new Function('document', 'matchMedia', 'localStorage', 'addEventListener', readFileSync(new URL('./public/theme.js', import.meta.url), 'utf8'))(
+  { documentElement: root, querySelector: () => null }, () => device,
+  { getItem: k => kept[k] ?? null, setItem: (k, v) => kept[k] = v, removeItem: k => delete kept[k] }, (type, f) => on[type] = f);
+const tap = () => on.click({ target: { closest: () => true } });
+assert.equal(root.dataset.theme, 'dark');
+tap(); assert.deepEqual([root.dataset.theme, kept.theme], ['light', 'light']);
+tap(); assert.deepEqual([root.dataset.theme, kept.theme], ['dark', undefined]);
+device.matches = true; on.device(); assert.equal(root.dataset.theme, 'light');

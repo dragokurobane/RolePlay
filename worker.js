@@ -13,14 +13,6 @@ const on = (method, path, h) => routes.push({ method, re: new RegExp('^' + path.
 const app = { get: (p, h) => on('GET', p, h), post: (p, h) => on('POST', p, h) };
 
 // ---------- storage: Durable Object (ใบสมัครเก็บแยกคีย์ละคน) ----------
-const migrate = d => {
-  // ย้ายคิวแบบเก่า (slot) ที่จองไว้แล้ว มาเป็นเวลาในใบสมัคร
-  for (const p of d.projects) {
-    for (const sl of p.slots || []) { const a = d.apps.find(x => x.id === sl.appId); if (a) a.slotAt = sl.at; }
-    delete p.slots;
-  }
-  return d;
-};
 async function load() {
   // รูป banner (คีย์ b:) ไม่โหลดเข้า db และห้ามอยู่ใน saved ไม่งั้น save() จะลบทิ้ง
   const all = new Map([...await storage.get(['settings', 'projects']), ...await storage.list({ prefix: 'a:' })]);
@@ -57,7 +49,7 @@ const cleanHooks = h => ({ apply: String(h?.apply || ''), book: String(h?.book |
 const NO_PING = { parse: [] };
 const ST = { pending: 'รอตรวจใบสมัคร', interview: 'รอสัมภาษณ์', passed: 'ผ่านการคัดเลือก', waitlist: 'อยู่ในรายชื่อสำรอง', failed: 'ไม่ผ่านการคัดเลือก' };
 const when = t => new Date(t).toLocaleString('th-TH', { timeZone: 'Asia/Bangkok', dateStyle: 'full', timeStyle: 'short' });
-const findApp = c => db.apps.find(x => x.code === String(c || '').toUpperCase());
+
 const projOf = a => db.projects.find(x => x.id === a.projectId) || { fields: [] };
 const canBook = (a, p) => a.status === 'interview' || (p.bookAny && a.status === 'pending');
 
@@ -236,15 +228,6 @@ app.post('/api/apply', member(async (q, s, u) => {
 }));
 
 // ผูกใบสมัครที่สมัครไว้ก่อนมีระบบล็อกอิน เข้ากับบัญชี Discord
-app.post('/api/claim', member(async (q, s, u) => {
-  const a = findApp(q.body.code);
-  if (!a) return s.status(404).json({ error: 'ไม่พบรหัสใบสมัครนี้' });
-  if (a.userId && a.userId !== u.id) return s.status(400).json({ error: 'ใบสมัครนี้ผูกกับบัญชีอื่นแล้ว' });
-  a.userId = u.id; a.discord = u.username;
-  await save();
-  s.json({ id: a.id });
-}));
-
 app.post('/api/book', member(async (q, s, u) => {
   const a = db.apps.find(x => x.id === q.body.appId && x.userId === u.id);
   if (!a) return s.status(404).json({ error: 'ไม่พบใบสมัคร' });
@@ -354,17 +337,6 @@ A.post('/apps/:id/discord', async (q, s) => {
   const a = db.apps.find(x => x.id === q.params.id); if (!a) return s.sendStatus(404);
   s.json({ sent: await publish(a, q.body.status, q.body.result) });
 });
-// นำเข้าข้อมูลเดิมจาก Neon (แทนที่ข้อมูลปัจจุบันทั้งหมด)
-A.post('/import', async (q, s) => {
-  let d = Array.isArray(q.body) ? q.body[0] : q.body;
-  d = d?.data ?? d;
-  if (typeof d === 'string') { try { d = JSON.parse(d); } catch {} }
-  if (!Array.isArray(d?.projects) || !Array.isArray(d?.apps)) return s.status(400).json({ error: 'ไฟล์ไม่ใช่ข้อมูลของเว็บนี้' });
-  db = migrate({ projects: d.projects, apps: d.apps, settings: { ...db.settings, ...d.settings } });
-  await save(); s.json({ ok: 1, apps: db.apps.length });
-});
-
-
 // ---------- Durable Object + Worker ----------
 export class Store extends DurableObject {
   constructor(ctx, env) {

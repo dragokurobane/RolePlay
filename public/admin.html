@@ -25,6 +25,10 @@ const ini=n=>`<span class="ini" aria-hidden="true">${esc([...String(n).trim()].f
 const call=async(u,m='GET',b)=>{const r=await fetch('/api/admin'+u,{method:m,headers:{'Content-Type':'application/json'},body:b&&JSON.stringify(b)});
   if(r.status==401){login();throw 0}return r.json()};
 const reload=async()=>{D=await call('/data')};
+const BOT_MSG={ok:'เชื่อมต่อแล้ว พิมพ์ /panel หรือ /admin ในเซิร์ฟเวอร์ได้เลย',endpoint:'เชื่อมต่อแล้ว แต่ตั้ง Interactions Endpoint URL ให้ไม่ได้ ดูหัวข้อ “ถ้าคำสั่งไม่ตอบ”',
+  commands:'เชื่อมต่อแล้ว แต่ติดตั้งคำสั่งไม่สำเร็จ กดบันทึกที่เซิร์ฟเวอร์นั้นเพื่อลองใหม่',failed:'เชื่อมต่อไม่สำเร็จ หรือกดยกเลิกใน Discord',login:'หมดเวลาเข้าสู่ระบบ กดเชื่อมเซิร์ฟเวอร์อีกครั้ง',missing:'ยังขาด Secret จึงเชื่อมต่อไม่ได้'};
+let botMsg;
+if(location.hash.startsWith('#bot-')){const k=location.hash.slice(5);if(BOT_MSG[k]){botMsg=[BOT_MSG[k],k!='ok'];tab='set'}history.replaceState(null,'',location.pathname)}
 async function init(){try{await reload();draw()}catch{}}
 init();
 // รีเฟรชข้อมูลอัตโนมัติทุก 8 วินาที (เฉพาะแท็บผู้สมัคร/ตารางสัมภาษณ์ และตอนไม่ได้เปิดหน้าต่างแก้ไขหรือกำลังพิมพ์)
@@ -228,7 +232,7 @@ async function shrink(file){
 }
 
 function vSet(){
-  const s=D.settings,h=s.hooks||{},bt=s.bot||{},env=D.botEnv||{};
+  const s=D.settings,h=s.hooks||{};
   const W=[['wa','แจ้งใบสมัครใหม่',h.apply],['wb','แจ้งการจองคิว',h.book],['wr','ประกาศผล (ส่งตอนกดปุ่มในหน้าใบสมัคร)',h.result]];
   $('#main').innerHTML=`<div class="card"><label>ชื่อเว็บ</label><input id="sn" value="${esc(s.siteName)}">
   <h3 style="margin-top:20px">Discord Webhook</h3>
@@ -238,22 +242,39 @@ function vSet(){
   <p class="mu">Discord → ตั้งค่าช่อง → การเชื่อมต่อ → เว็บฮุค → สร้างเว็บฮุค → คัดลอก URL (สร้างแยกกันคนละช่องได้)</p>
   <button id="ss">บันทึก</button><p id="msg"></p></div>
   <div class="card" id="nf"></div>
-  <div class="card"><h3>บอท Discord</h3>
-  <p class="mu">ใส่ Secret ใน Cloudflare ให้ครบก่อน (ดู README) แล้วทำตาม 3 ข้อนี้</p>
-  <label for="iu">1. คัดลอกไปวางที่ Developer Portal → General Information → Interactions Endpoint URL</label><input id="iu" readonly value="${esc(location.origin)}/discord/interactions">
-  <p>2. ${env.appId?`<a class="btn soft" target="_blank" rel="noopener" href="https://discord.com/oauth2/authorize?client_id=${esc(env.appId)}&scope=bot+applications.commands&permissions=536923136">เชิญบอทเข้าเซิร์ฟเวอร์</a>`:'<span class="bad">ยังไม่ได้ตั้ง DISCORD_CLIENT_ID</span>'}</p>
-  <div class="row"><div><label for="bg">3. Server ID</label><input id="bg" inputmode="numeric" value="${esc(bt.guildId||'')}"></div><div><label for="br">Role ID ทีมงาน (ไม่บังคับ)</label><input id="br" inputmode="numeric" value="${esc(bt.staffRole||'')}"></div></div>
-  <p class="mu">สถานะ Secret: Bot Token ${env.token?'ตั้งแล้ว':'ยังไม่ได้ตั้ง'} · Public Key ${env.key?'ตั้งแล้ว':'ยังไม่ได้ตั้ง'}</p>
-  <button id="bs">บันทึกและติดตั้งคำสั่งบอท</button><p id="bm" role="status"></p></div>
+  <div class="card" id="bot"></div>
   `;
   $('#ss').onclick=async()=>{await call('/settings','PUT',{siteName:$('#sn').value,webhook:$('#sw').value,hooks:{apply:$('#wa').value,book:$('#wb').value,result:$('#wr').value}});await reload();$('#msg').textContent='บันทึกแล้ว';$('#msg').className='ok'};
   notifyEditor($('#nf'));
-  $('#bs').onclick=async()=>{const b=$('#bs');b.disabled=true;
-    const r=await call('/bot','POST',{guildId:$('#bg').value,staffRole:$('#br').value});await reload();b.disabled=false;
-    $('#bm').textContent=r.error||'ติดตั้งแล้ว พิมพ์ /panel หรือ /admin ในเซิร์ฟเวอร์ได้เลย';$('#bm').className=r.error?'bad':'ok'};
+  botCard($('#bot'),botMsg);botMsg=null;
   document.querySelectorAll('[data-test]').forEach(b=>b.onclick=async()=>{const u=$('#'+b.dataset.test).value.trim();
     if(!u){$('#msg').textContent='ช่องนี้ยังว่าง';$('#msg').className='bad';return}
     const r=await call('/test','POST',{url:u});$('#msg').textContent=r.sent?'ส่งทดสอบสำเร็จ':'ส่งไม่สำเร็จ ตรวจ URL อีกครั้ง';$('#msg').className=r.sent?'ok':'bad'});
+}
+
+// บอท: เชื่อมได้หลายเซิร์ฟเวอร์ แต่ละเซิร์ฟเวอร์เลือกได้ว่าใช้โปรเจคไหน
+function botCard(box,msg){
+  const env=D.botEnv||{},G=Object.entries(D.settings.bot?.guilds||{});
+  const miss=[!env.appId&&'DISCORD_CLIENT_ID',!env.secret&&'DISCORD_CLIENT_SECRET',!env.token&&'DISCORD_BOT_TOKEN'].filter(Boolean);
+  box.innerHTML=`<h3>บอท Discord</h3><p class="mu">กดเชื่อมแล้วเลือกเซิร์ฟเวอร์ใน Discord ทำซ้ำได้หลายเซิร์ฟเวอร์</p>
+  ${miss.length?`<p class="bad">ยังขาด Secret ใน Cloudflare: ${miss.join(', ')}</p>`:`<a class="btn" href="/api/admin/bot/connect">${IC.plus}เชื่อมเซิร์ฟเวอร์</a>`}
+  <p class="bm" role="status"></p>
+  ${M(G,([id,g])=>{const picked=g.projects||[];return `<section class="server" data-g="${esc(id)}"><h3>${esc(g.name||'เซิร์ฟเวอร์')} <small class="mu">${esc(id)}</small></h3>
+    <label>Role ID ทีมงาน (ไม่บังคับ)<input class="gr" inputmode="numeric" value="${esc(g.staffRole)}"></label>
+    <p class="mu">โปรเจคที่เซิร์ฟเวอร์นี้ใช้ได้ (ไม่เลือกเลย = ทุกโปรเจค)</p>
+    ${picked.length&&!D.projects.some(p=>picked.includes(p.id))?'<p class="bad">โปรเจคที่เลือกไว้ถูกลบแล้ว เซิร์ฟเวอร์นี้จึงยังไม่เห็นโปรเจคใด</p>':''}
+    <div class="chips">${M(D.projects,p=>`<label class="opt"><input type="checkbox" data-gp value="${esc(p.id)}" ${picked.includes(p.id)?'checked':''}>${esc(p.title)}</label>`)}</div>
+    <div class="row"><button class="g" data-gs>บันทึก</button><button class="d" data-gx>ตัดการเชื่อมต่อ</button></div><p class="gm" role="status"></p></section>`})}
+  <details><summary>ถ้าคำสั่งไม่ตอบ</summary><label>ใส่ลิงก์นี้ที่ Developer Portal → General Information → Interactions Endpoint URL<input readonly value="${esc(location.origin)}/discord/interactions"></label>
+  <p class="mu">ถ้าคนกดเชื่อมไม่ใช่เจ้าของแอป ต้องเปิด Public Bot ในหน้า Bot ก่อน</p></details>`;
+  if(msg){const[t,bad,gid]=msg,m=box.querySelector(gid?`[data-g="${gid}"] .gm`:'.bm');if(m){m.textContent=t;m.classList.add(bad?'bad':'ok')}}
+  box.querySelectorAll('[data-g]').forEach(s=>{const gid=s.dataset.g;
+    s.querySelector('[data-gs]').onclick=async e=>{e.currentTarget.disabled=true;
+      const r=await call('/bot/'+gid,'PUT',{staffRole:s.querySelector('.gr').value,projects:[...s.querySelectorAll('[data-gp]:checked')].map(x=>x.value)});
+      await reload();botCard(box,[r.error||'บันทึกแล้ว',!!r.error,gid])};
+    s.querySelector('[data-gx]').onclick=async()=>{if(!confirm('ตัดการเชื่อมต่อเซิร์ฟเวอร์นี้?'))return;
+      await call('/bot/'+gid,'DELETE');await reload();botCard(box,['ตัดการเชื่อมต่อแล้ว'])};
+  });
 }
 
 // ข้อความแจ้งเตือน: แก้ + พรีวิวสด (ใช้ messages.js ตัวเดียวกับตอนส่งจริง)

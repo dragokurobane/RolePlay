@@ -42,7 +42,7 @@ async function rest(token, method, path, body) {
   return r.json();
 }
 
-export const register = (token, appId, guildId) => rest(token, 'PUT', `/applications/${appId}/guilds/${guildId}/commands`, [
+const COMMANDS = [
   {
     name: 'panel', description: 'ออกแบบข้อความการ์ด แล้วส่งไปห้องที่เลือก', default_member_permissions: '32', options: [
       { type: 7, name: 'channel', description: 'ห้องที่จะแสดง', required: true, channel_types: [0, 5] },
@@ -51,18 +51,24 @@ export const register = (token, appId, guildId) => rest(token, 'PUT', `/applicat
       { type: 11, name: 'image', description: 'แนบรูปใต้ข้อความ' }]
   },
   { name: 'admin', description: 'เมนูทีมงาน: ให้คะแนน ตั้งห้องแจ้งเตือน เปิดหลังบ้าน' }
-]);
+];
+export const register = (token, appId, guildId, commands = COMMANDS) => rest(token, 'PUT', `/applications/${appId}/guilds/${guildId}/commands`, commands);
+export const appInfo = token => rest(token, 'GET', '/applications/@me');
+export const setEndpoint = (token, url) => rest(token, 'PATCH', '/applications/@me', { interactions_endpoint_url: url });
 
 const staffButtons = origin => [row(btn('sc:list', '📝 ให้คะแนนสัมภาษณ์', 1), btn('wh:list', '🔔 ตั้งห้องแจ้งเตือน'), link(origin + '/admin', 'เปิดหลังบ้าน'))];
 
 export async function handle(i, c) {
   if (i.type === 1) return { type: 1 };
-  const { db } = c, cfg = db.settings.bot || {};
-  // ใครก็เชิญบอทไปเซิร์ฟตัวเองได้ จึงต้องล็อกไว้กับเซิร์ฟเวอร์ที่ตั้งในหลังบ้านเท่านั้น
-  if (!cfg.guildId || i.guild_id !== cfg.guildId) return say(i, 'บอทยังไม่ได้ตั้งค่าให้ใช้ในเซิร์ฟเวอร์นี้ (หลังบ้าน → ตั้งค่า → บอท Discord)');
+  const { db } = c, cfg = db.settings.bot?.guilds?.[i.guild_id];
+  // ใครก็เชิญบอทไปเซิร์ฟตัวเองได้ จึงใช้ได้เฉพาะเซิร์ฟเวอร์ที่แอดมินกดเชื่อมจากหลังบ้าน
+  if (!cfg) return say(i, 'บอทยังไม่ได้ตั้งค่าให้ใช้ในเซิร์ฟเวอร์นี้ (หลังบ้าน → ตั้งค่า → บอท Discord)');
   const manager = (BigInt(i.member?.permissions || 0) & 0x28n) !== 0n; // Administrator | Manage Server
   const staff = manager || !!(cfg.staffRole && i.member?.roles?.includes(cfg.staffRole));
   const user = i.member.user;
+  // เซิร์ฟเวอร์ที่จำกัดโปรเจคจะเห็นและแตะได้เฉพาะโปรเจคของตัวเอง
+  const all = !cfg.projects?.length, inScope = id => all || cfg.projects.includes(id);
+  c = { ...c, all, inScope, projects: db.projects.filter(p => inScope(p.id)) };
 
   if (i.type === 2) {
     if (i.data.name === 'admin') return staff ? say(i, '**เมนูทีมงาน**', staffButtons(c.origin)) : say(i, 'เมนูนี้สำหรับทีมงานเท่านั้น');
@@ -116,14 +122,15 @@ function preview(i, type, d, warning = '') {
 }
 
 // ข้อความล่าสุดของแต่ละชุดปุ่มถูกจำไว้ ครั้งหน้าเปิดมาแก้ต่อได้เลย
+const draftKey = (i, type) => `e:${i.guild_id}:${i.member.user.id}:${type}`;
 async function startCard(i, c) {
   const args = Object.fromEntries((i.data.options || []).map(o => [o.name, o.value]));
   const type = ['apply', 'staff'].includes(args.buttons) ? args.buttons : 'none';
   const file = args.image && i.data.resolved.attachments[args.image];
   if (file && !/^image\/(png|jpeg|gif|webp)$/.test(file.content_type || '')) return say(i, 'ไฟล์แนบต้องเป็นรูป PNG, JPG, GIF หรือ WebP');
-  const key = `e:${i.member.user.id}:${type}`;
+  const key = draftKey(i, type);
   const d = {
-    ...defaults(type, c.db.settings.siteName), image: '', footer: '', color: '', ...await c.storage.get(key),
+    ...defaults(type, c.db.settings.siteName), image: '', footer: '', color: '', ...await c.storage.get(key) || await c.storage.get(`e:${i.member.user.id}:${type}`), // คีย์หลังคือของเดิมก่อนมีหลายเซิร์ฟ
     n: i.id, channel: args.channel, user: args.user || '', upload: file ? { url: file.url, type: file.content_type } : null
   };
   await c.storage.put(key, d);
@@ -131,7 +138,7 @@ async function startCard(i, c) {
 }
 
 async function editCard(i, c, act, type, n) {
-  const key = `e:${i.member.user.id}:${type}`, d = await c.storage.get(key);
+  const key = draftKey(i, type), d = await c.storage.get(key);
   if (!d || (act !== 'save' && d.n !== n)) return say(i, 'พรีวิวนี้ใช้ไม่ได้แล้ว พิมพ์ /panel ใหม่');
   if (act === 'cancel') return say(i, 'ยกเลิกแล้ว');
   if (act === 'edit') return cardForm(type, d);
@@ -166,7 +173,7 @@ async function sendCard(i, c, type, d) {
     done = { content: `✅ ส่งไปที่ <#${d.channel}> แล้ว`, embeds: [], components: [] };
   } catch (e) {
     console.error(e);
-    await c.storage.put(`e:${i.member.user.id}:${type}`, d);
+    await c.storage.put(draftKey(i, type), d);
     done = { content: `⚠️ ส่งไม่สำเร็จ ตรวจว่าบอทเห็นห้อง <#${d.channel}> และมีสิทธิ์ Send Messages, Embed Links, Attach Files แล้วกดส่งอีกครั้ง` };
   }
   await rest(c.token, 'PATCH', `/webhooks/${c.appId}/${i.token}/messages/@original`, done).catch(e => console.error(e));
@@ -192,17 +199,17 @@ function formField(f, prev) {
 async function apply(i, c, user, act, pid, page, value) {
   const { db } = c;
   if (act === 'my') {
-    const list = db.apps.filter(a => a.userId === user.id).sort((x, y) => y.at - x.at).map(c.mine);
+    const list = db.apps.filter(a => a.userId === user.id && c.inScope(a.projectId)).sort((x, y) => y.at - x.at).map(c.mine);
     const text = list.map(a => `**${a.project}** — ${ST[a.status]}${a.slotAt ? `\nนัดสัมภาษณ์ ${when(a.slotAt)}` : ''}${a.result ? '\n' + cut(a.result, 300) : ''}`).join('\n\n');
     const canBook = list.some(a => a.booking && !a.booking.closed && !a.slotAt);
     return say(i, text || 'ยังไม่มีใบสมัคร', [row(...(canBook ? [link(c.origin + '/#/interview', 'จองคิวสัมภาษณ์')] : []), link(c.origin + '/#/library', 'ดูบนเว็บ'))]);
   }
   if (act === 'list') {
-    const open = db.projects.filter(p => p.open).slice(0, 25);
+    const open = c.projects.filter(p => p.open).slice(0, 25);
     return open.length ? say(i, 'เลือกโปรเจคที่จะสมัคร', [select('ap:p', 'เลือกโปรเจค', open.map(p => option(p.id, p.title, p.description)))]) : say(i, 'ตอนนี้ยังไม่มีโปรเจคที่เปิดรับสมัคร');
   }
   const id = act === 'p' ? value : pid;
-  const p = db.projects.find(x => x.id === id && x.open);
+  const p = c.projects.find(x => x.id === id && x.open);
   if (!p) return say(i, 'โปรเจคนี้ปิดรับสมัครแล้ว');
   if (db.apps.some(a => a.projectId === p.id && a.userId === user.id)) return say(i, 'คุณสมัครโปรเจคนี้แล้ว', [row(btn('ap:my', 'ดูสถานะ'))]);
   const web = link(`${c.origin}/#/p/${p.id}`, 'สมัครบนเว็บ');
@@ -232,7 +239,7 @@ async function apply(i, c, user, act, pid, page, value) {
 const total = a => Object.values(a.scores || {}).reduce((s, v) => s + (+v || 0), 0);
 
 function applicantList(i, c, pid, page) {
-  const list = c.db.apps.filter(a => a.projectId === pid)
+  const list = c.db.apps.filter(a => a.projectId === pid && c.inScope(pid))
     .sort((x, y) => DECIDED.includes(x.status) - DECIDED.includes(y.status) || (x.slotAt || Infinity) - (y.slotAt || Infinity) || x.at - y.at);
   if (!list.length) return say(i, 'โปรเจคนี้ยังไม่มีผู้สมัคร', [row(btn('sc:list', 'กลับ'))]);
   const last = Math.ceil(list.length / 25) - 1, n = Math.max(0, Math.min(+page || 0, last));
@@ -257,12 +264,12 @@ function card(i, c, a, note = '') {
 async function score(i, c, act, id, arg, value) {
   const { db } = c;
   if (act === 'list') {
-    const list = db.projects.slice(0, 25);
+    const list = c.projects.slice(0, 25);
     return list.length ? say(i, 'เลือกโปรเจค', [select('sc:p', 'เลือกโปรเจค', list.map(p => option(p.id, p.title)))]) : say(i, 'ยังไม่มีโปรเจค');
   }
   if (act === 'p') return applicantList(i, c, value, 0);
   if (act === 'pg') return applicantList(i, c, id, arg);
-  const a = db.apps.find(x => x.id === (act === 'a' ? value : id));
+  const a = db.apps.find(x => x.id === (act === 'a' ? value : id) && c.inScope(x.projectId));
   if (!a) return say(i, 'ไม่พบใบสมัคร (อาจถูกลบแล้ว)', [row(btn('sc:list', 'กลับ'))]);
   if (act === 'a') return card(i, c, a);
   const p = db.projects.find(x => x.id === a.projectId) || { fields: [], criteria: [] };
@@ -312,10 +319,14 @@ async function channelWebhook(c, channel) {
 
 async function rooms(i, c, act, target, kind, value) {
   const { db } = c;
-  if (act === 'list') return say(i, 'ตั้งห้องของอะไร', [select('wh:p', 'เลือกโปรเจค', [option('_', 'ค่าหลักของทั้งเว็บ', 'ใช้กับโปรเจคที่ไม่ได้ตั้งแยก'), ...db.projects.slice(0, 24).map(p => option(p.id, p.title))])]);
+  // ค่าหลักมีผลกับทุกโปรเจค เซิร์ฟเวอร์ที่จำกัดโปรเจคจึงแก้ไม่ได้
+  if (act === 'list') {
+    const list = [...(c.all ? [option('_', 'ค่าหลักของทั้งเว็บ', 'ใช้กับโปรเจคที่ไม่ได้ตั้งแยก')] : []), ...c.projects.slice(0, 24).map(p => option(p.id, p.title))];
+    return list.length ? say(i, 'ตั้งห้องของอะไร', [select('wh:p', 'เลือกโปรเจค', list)]) : say(i, 'ยังไม่มีโปรเจค');
+  }
   const id = act === 'p' ? value : target;
-  const p = db.projects.find(x => x.id === id);
-  if (id !== '_' && !p) return say(i, 'ไม่พบโปรเจค');
+  const p = c.projects.find(x => x.id === id);
+  if (id === '_' ? !c.all : !p) return say(i, 'ไม่พบโปรเจค');
   if (act === 'p') {
     const kinds = Object.entries(KINDS).filter(([k]) => p || k !== 'room');
     return say(i, `**${p?.title || 'ค่าหลัก'}** — เลือกชนิด`, [select(`wh:k:${id}`, 'ชนิดการแจ้งเตือน', kinds.map(([k, v]) => option(k, v)))]);

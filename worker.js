@@ -22,6 +22,9 @@ async function load() {
     if (k.startsWith('a:')) db.apps.push(JSON.parse(v));
     else db[k] = JSON.parse(v);
   }
+  // ค่าเดิมที่ผูกบอทได้เซิร์ฟเวอร์เดียว
+  const old = db.settings.bot;
+  if (old?.guildId) db.settings.bot = { guilds: { [old.guildId]: { name: '', staffRole: old.staffRole || '', projects: [] } } };
 }
 function save() {
   const next = new Map([['settings', JSON.stringify(db.settings)], ['projects', JSON.stringify(db.projects)], ...db.apps.map(a => ['a:' + a.id, JSON.stringify(a)])]);
@@ -152,20 +155,60 @@ app.get('/auth/discord', q => {
   return redirect(url, [cookie(q, 'oauth', state + '|' + encodeURIComponent(next), 600, '/auth')]);
 });
 
+async function exchange(q, code) {
+  const t = await fetch('https://discord.com/api/oauth2/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded', Authorization: 'Basic ' + Buffer.from(DISCORD_ID + ':' + DISCORD_SECRET).toString('base64') },
+    body: new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: q.url.origin + '/auth/discord/callback' })
+  });
+  if (t.ok) return t.json();
+  console.error('discord token', t.status, await t.text());
+  return null;
+}
+
+// ---------- เชื่อมบอท: กดจากหลังบ้าน เลือกเซิร์ฟเวอร์ใน Discord แล้วกลับมาเอง ----------
+const botCookie = (q, value, age) => cookie(q, 'botlink', value, age, '/auth');
+
+// ตั้ง Public Key และ Interactions Endpoint URL ให้เอง ไม่ทับ URL ที่ชี้ไปที่อื่นอยู่แล้ว
+async function wireEndpoint(origin) {
+  try {
+    const url = origin + '/discord/interactions', info = await bot.appInfo(BOT_TOKEN);
+    db.settings.botKey = info.verify_key;
+    await save(); // ต้องบันทึกก่อน เพราะ Discord ยิงมาตรวจทันทีที่ตั้ง URL
+    if (!info.interactions_endpoint_url) await bot.setEndpoint(BOT_TOKEN, url);
+    return !info.interactions_endpoint_url || info.interactions_endpoint_url === url;
+  } catch (e) { console.error(e); return false; }
+}
+
+async function connectBot(q) {
+  const done = result => redirect('/admin#bot-' + result, [botCookie(q, '', 0)]);
+  if (!okToken(cookies(q).adm)) return done('login');
+  try {
+    const code = q.url.searchParams.get('code');
+    // เชื่อเซิร์ฟเวอร์จาก token response เท่านั้น ค่า guild_id ใน URL ปลอมได้
+    const guild = code && (await exchange(q, code))?.guild;
+    if (!guild?.id) return done('failed');
+    const cfg = db.settings.bot ||= { guilds: {} };
+    cfg.guilds[guild.id] = { staffRole: '', projects: [], ...cfg.guilds[guild.id], name: String(guild.name || '') };
+    await save();
+    const wired = await wireEndpoint(q.url.origin);
+    try { await bot.register(BOT_TOKEN, DISCORD_ID, guild.id); } catch (e) { console.error(e); return done('commands'); }
+    return done(wired ? 'ok' : 'endpoint');
+  } catch (e) { console.error(e); return done('failed'); }
+}
+
 app.get('/auth/discord/callback', async q => {
+  const link = cookies(q).botlink;
+  if (link && same(link, q.url.searchParams.get('state'))) return connectBot(q);
   const [state, next = ''] = String(cookies(q).oauth || '').split('|');
   const clear = cookie(q, 'oauth', '', 0, '/auth');
   const code = q.url.searchParams.get('code');
   const failed = () => redirect('/#/login-failed', [clear]);
   if (!loginOn() || !code || !state || !same(state, q.url.searchParams.get('state'))) return failed();
   try {
-    const t = await fetch('https://discord.com/api/oauth2/token', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded', Authorization: 'Basic ' + Buffer.from(DISCORD_ID + ':' + DISCORD_SECRET).toString('base64') },
-      body: new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: q.url.origin + '/auth/discord/callback' })
-    });
-    if (!t.ok) { console.error('discord token', t.status, await t.text()); return failed(); }
-    const { access_token } = await t.json();
+    const t = await exchange(q, code);
+    if (!t) return failed();
+    const { access_token } = t;
     const r = await fetch('https://discord.com/api/users/@me', { headers: { Authorization: 'Bearer ' + access_token } });
     if (!r.ok) { console.error('discord me', r.status); return failed(); }
     const d = await r.json();
@@ -273,17 +316,37 @@ function readImage(data) {
 }
 const admin = m => (path, h) => on(m, '/api/admin' + path, (q, s) => auth(q, s, () => h(q, s)));
 const A = { get: admin('GET'), post: admin('POST'), put: admin('PUT'), patch: admin('PATCH'), delete: admin('DELETE') };
-A.get('/data', (q, s) => s.json({ ...db, botEnv: { appId: DISCORD_ID, token: !!BOT_TOKEN, key: !!PUBLIC_KEY } }));
+A.get('/data', (q, s) => s.json({ ...db, botEnv: { appId: DISCORD_ID, secret: !!DISCORD_SECRET, token: !!BOT_TOKEN } }));
 A.put('/settings', async (q, s) => { db.settings = { ...db.settings, siteName: String(q.body.siteName || '').slice(0, 80) || 'AbyssProject', webhook: String(q.body.webhook || ''), hooks: cleanHooks(q.body.hooks) }; await save(); s.json({ ok: 1 }); });
-A.post('/bot', async (q, s) => {
-  const snowflake = v => /^\d{15,25}$/.test(String(v || '').trim()) ? String(v).trim() : '';
-  const bot_ = { guildId: snowflake(q.body.guildId), staffRole: snowflake(q.body.staffRole) };
-  if (!bot_.guildId) return s.status(400).json({ error: 'ใส่ Server ID ให้ถูกต้อง (ตัวเลข 15-25 หลัก)' });
-  db.settings.bot = bot_;
+A.get('/bot/connect', q => {
+  if (!loginOn() || !BOT_TOKEN) return redirect('/admin#bot-missing');
+  const state = crypto.randomBytes(16).toString('hex');
+  return redirect('https://discord.com/oauth2/authorize?' + new URLSearchParams({
+    // ขอ identify ด้วยเพื่อให้เป็น code grant เต็ม จะได้ข้อมูลเซิร์ฟเวอร์ที่ Discord ยืนยันแล้วกลับมา
+    response_type: 'code', client_id: DISCORD_ID, scope: 'bot applications.commands identify', permissions: '536923136', state,
+    redirect_uri: q.url.origin + '/auth/discord/callback'
+  }), [botCookie(q, state, 600)]);
+});
+const snowflake = v => /^\d{15,25}$/.test(v);
+const guildOf = gid => snowflake(gid) ? db.settings.bot?.guilds?.[gid] : null;
+A.put('/bot/:guild', async (q, s) => {
+  const g = guildOf(q.params.guild), role = String(q.body.staffRole || '').trim();
+  if (!g) return s.status(404).json({ error: 'ไม่พบเซิร์ฟเวอร์นี้' });
+  if (role && !snowflake(role)) return s.status(400).json({ error: 'Role ID ต้องเป็นตัวเลข 15-25 หลัก' });
+  const wanted = Array.isArray(q.body.projects) ? q.body.projects : [];
+  const picked = db.projects.map(p => p.id).filter(x => wanted.includes(x));
+  if (wanted.length && !picked.length) return s.status(400).json({ error: 'ไม่พบโปรเจคที่เลือก โหลดหน้าใหม่แล้วลองอีกครั้ง' }); // ว่าง = ทุกโปรเจค ห้ามกว้างขึ้นเอง
+  Object.assign(g, { staffRole: role, projects: picked });
   await save();
-  if (!DISCORD_ID || !BOT_TOKEN || !PUBLIC_KEY) return s.status(400).json({ error: 'บันทึกแล้ว แต่ยังขาด Secret: DISCORD_CLIENT_ID, DISCORD_BOT_TOKEN, DISCORD_PUBLIC_KEY' });
-  try { await bot.register(BOT_TOKEN, DISCORD_ID, bot_.guildId); }
-  catch (e) { console.error(e); return s.status(400).json({ error: 'ติดตั้งคำสั่งไม่สำเร็จ ตรวจว่าเชิญบอทเข้าเซิร์ฟเวอร์แล้ว และ Token ถูกต้อง' }); }
+  try { await bot.register(BOT_TOKEN, DISCORD_ID, q.params.guild); }
+  catch (e) { console.error(e); return s.status(400).json({ error: 'บันทึกแล้ว แต่ติดตั้งคำสั่งไม่สำเร็จ ตรวจว่าบอทยังอยู่ในเซิร์ฟเวอร์' }); }
+  s.json({ ok: 1 });
+});
+A.delete('/bot/:guild', async (q, s) => {
+  if (!guildOf(q.params.guild)) return s.status(404).json({ error: 'ไม่พบเซิร์ฟเวอร์นี้' });
+  delete db.settings.bot.guilds[q.params.guild];
+  await save();
+  await bot.register(BOT_TOKEN, DISCORD_ID, q.params.guild, []).catch(e => console.error(e)); // เตะบอทออกไปแล้วจะลบคำสั่งไม่ได้ ไม่เป็นไร
   s.json({ ok: 1 });
 });
 // shortcut: รูปเก่าที่ถูกเปลี่ยนยังค้างใน storage (ข้อความเก่าใน Discord ยังอ้างถึง) ลบเมื่อพื้นที่เริ่มเป็นปัญหา
@@ -354,7 +417,7 @@ export class Store extends DurableObject {
   }
   async interaction(req, url) {
     const body = await req.text();
-    if (!await bot.verify(PUBLIC_KEY, req.headers, body)) return new Response('bad signature', { status: 401 });
+    if (!await bot.verify(PUBLIC_KEY || db.settings.botKey, req.headers, body)) return new Response('bad signature', { status: 401 });
     const i = JSON.parse(body);
     try {
       return Response.json(await bot.handle(i, {

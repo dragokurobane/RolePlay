@@ -228,6 +228,8 @@ dialog .bar{align-items:center;padding:12px 24px;border-top:1px solid var(--line
 .savebar .d{margin-right:auto}.savebar p{margin:0}
 #ps{min-width:136px}
 
+.server{margin-top:16px;padding-top:16px;border-top:1px solid var(--line)}.server+details{margin-top:16px}.server .row{margin-top:12px}.server .gm{margin:8px 0 0}
+
 /* ---------- พรีวิวการ์ดแบบ Discord (สีตาม Discord โหมดมืดเสมอ) ---------- */
 #nf .egrid{margin-bottom:16px}#nf .egrid>div{min-width:0}
 #nf .tabs.sec{flex-wrap:wrap}

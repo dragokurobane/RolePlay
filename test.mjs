@@ -15,13 +15,27 @@ globalThis.fetch = async (url, o) => {
   calls.push(`${o.method} ${url.replace('https://discord.com/api/v10', '')}`);
   return Response.json(o.method === 'GET' ? [] : { id: '9', token: 't' });
 };
-const db = { settings: { siteName: 'Discord RP', bot: { guildId: '1' } }, projects: [{ id: 'p1', title: 'P' }], apps: [] };
+const db = { settings: { siteName: 'Discord RP', bot: { guilds: { 1: { staffRole: '', projects: [] }, 2: { staffRole: '', projects: ['p2'] } } } },
+  projects: [{ id: 'p1', title: 'P', open: true }, { id: 'p2', title: 'Q', open: true }], apps: [{ id: 'a', projectId: 'p1', userId: 'u', status: 'pending' }] };
 const c = { db, save: async () => {}, origin: 'https://x', token: 'bot', appId: 'app' };
 const press = (custom_id, permissions, guild_id = '1', values) => handle({ type: 3, guild_id, data: { custom_id, values }, member: { permissions, roles: [], user: { id: 'u' } } }, c);
 
-assert.match((await press('wh:list', '8', '2')).data.content, /ยังไม่ได้ตั้งค่า/);
+assert.match((await press('wh:list', '8', '3')).data.content, /ยังไม่ได้ตั้งค่า/);
 assert.match((await press('wh:c:p1:apply', '0', '1', ['5'])).data.content, /Manage Server/);
 assert.match((await press('sc:ok:a:passed', '0')).data.content, /ทีมงาน/);
+assert.equal(calls.length, 0);
+
+// เซิร์ฟเวอร์ที่จำกัดโปรเจค (2 = เฉพาะ p2) ต้องเห็นและแตะของ p1 ไม่ได้
+const ids = async (id, g, v) => (await press(id, '8', g, v)).data.components?.[0].components[0].options.map(o => o.value);
+assert.deepEqual(await ids('sc:list', '1'), ['p1', 'p2']);
+assert.deepEqual(await ids('sc:list', '2'), ['p2']);
+assert.deepEqual(await ids('ap:list', '2'), ['p2']);
+assert.deepEqual(await ids('wh:list', '2'), ['p2']);
+assert.match((await press('sc:ok:a:passed', '8', '2')).data.content, /ไม่พบใบสมัคร/);
+assert.match((await press('sc:p', '8', '2', ['p1'])).data.content, /ยังไม่มีผู้สมัคร/);
+assert.match((await press('wh:c:_:apply', '8', '2', ['5'])).data.content, /ไม่พบโปรเจค/);
+assert.match((await press('wh:c:p1:apply', '8', '2', ['5'])).data.content, /ไม่พบโปรเจค/);
+assert.equal(db.apps[0].status, 'pending');
 assert.equal(calls.length, 0);
 
 await press('wh:c:p1:apply', '32', '1', ['5']);

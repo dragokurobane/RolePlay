@@ -248,7 +248,7 @@ function booking(box, a, changing = false) {
   ok.onclick = async () => {
     ok.disabled = true;
     const r = await api('/api/book', { appId: a.id, date, time });
-    if (r.error) { er.textContent = r.error; ok.disabled = false; return; }
+    if (r.error) { er.textContent = r.error; ok.disabled = false; if (await refresh()) toast(r.error); return; }
     toast('จองคิวแล้ว', true); route();
   };
 }
@@ -286,5 +286,15 @@ async function route() {
   paintNav(navKey);
   document.title = page ? `${top_.querySelector('h1')?.textContent} · ${S.siteName}` : S.siteName;
 }
+// หน้าจองที่เปิดค้างไว้จะถือเวลาเก่า วาดใหม่เฉพาะตอนข้อมูลเปลี่ยน จะได้ไม่ล้างวัน/เวลาที่เลือกอยู่
+async function refresh() {
+  if (document.hidden || location.hash !== '#/interview' || !S.user) return false;
+  const apps = await api('/api/me/apps');
+  if (!Array.isArray(apps) || JSON.stringify(apps) === JSON.stringify(S.apps)) return false;
+  await route();
+  return true;
+}
+addEventListener('visibilitychange', refresh);
+$('#tabs').onclick = e => { if (e.target.closest('a')?.hash === '#/interview') refresh(); };
 addEventListener('hashchange', () => { scrollTo(0, 0); route(); });
 route();

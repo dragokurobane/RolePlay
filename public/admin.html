@@ -115,7 +115,9 @@ function vProj(){
   <div class="coverbox">${p.bannerAt?`<img class="cover" src="/api/banner/${p.id}?v=${p.bannerAt}" alt="">`:`<span class="cover noimg">${esc([...p.title][0]||'?')}</span>`}</div>
   <div class="pbody"><h2>${esc(p.title)}</h2><span class="tag ${p.open?'passed':'failed'}">${p.open?'เปิดรับสมัคร':'ปิดรับ'}</span>
   <p>${D.apps.filter(a=>a.projectId==p.id).length} ใบสมัคร, ${p.fields.length} คำถาม, ${p.booking?.on?'เปิดจองคิว':'ยังไม่เปิดจองคิว'}</p><button class="g" data-e="${p.id}">แก้ไข / ตั้งค่าฟอร์ม</button></div></article>`).join('')}</div>`:'<p class="empty">ยังไม่มีโปรเจค กด “เพิ่มโปรเจค” เพื่อเริ่มเปิดรับสมัคร</p>'}`;
-  $('#np').onclick=()=>editP();document.querySelectorAll('[data-e]').forEach(b=>b.onclick=()=>editP(b.dataset.e));
+  $('#np').onclick=()=>editP();
+  // โหลดล่าสุดก่อนเปิดแก้ ไม่งั้นหน้าที่เปิดค้างจะบันทึกค่าเก่าทับ
+  document.querySelectorAll('[data-e]').forEach(b=>b.onclick=async()=>{await reload();D.projects.some(p=>p.id==b.dataset.e)?editP(b.dataset.e):draw()});
 }
 
 // หน้าตั้งค่าโปรเจค: หน้าเต็มทรงเดียวกับหน้าบ้าน (หัวข้อ + banner + กลับ)
@@ -280,8 +282,10 @@ function botCard(box,msg){
 // ข้อความแจ้งเตือน: แก้ + พรีวิวสด (ใช้ messages.js ตัวเดียวกับตอนส่งจริง)
 async function notifyEditor(box){
   const T=await import('/messages.js');
+  await reload();
   const N=Object.fromEntries(Object.keys(T.KINDS).map(k=>[k,T.template(k,D.settings.notify?.[k])]));
   const sample={name:'อัลฟ่า',user:'<@alpha>',project:D.projects[0]?.title||'BLOODLINE',code:'ABC234',channel:'<#ห้องสัมภาษณ์>',time:'5 ม.ค. 2570 18:00 น.',deadline:'18:15 น.',status:'อยู่ในรายชื่อสำรอง',note:''};
+  const O=structuredClone(N); // ค่าตอนเปิดหน้า ใช้ดูว่าแท็บไหนถูกแก้จริง
   let kind='apply';
   // จำลองการจัดรูปแบบของ Discord เท่าที่ใช้บ่อย
   const md=s=>esc(s).replace(/&lt;([@#])(.+?)&gt;/g,'<span class="dcm">$1$2</span>').replace(/\*\*(.+?)\*\*/gs,'<b>$1</b>').replace(/__(.+?)__/gs,'<u>$1</u>').replace(/\*(.+?)\*/g,'<i>$1</i>').replace(/^-# (.*)$/gm,'<small>$1</small>');
@@ -311,7 +315,10 @@ async function notifyEditor(box){
   box.querySelector('#nfile').onchange=async e=>{const f=e.target.files[0],k=kind;e.target.value='';if(!f)return;
     try{const r=await call('/image','POST',{data:await shrink(f)});if(r.error)return note(r.error,1);N[k].image=location.origin+r.path;fill();note('อัปโหลดแล้ว กดบันทึกข้อความเพื่อใช้งาน')}catch(x){if(x!==0)note('เปิดรูปนี้ไม่ได้ ลองใช้ JPG หรือ PNG',1)}};
   box.querySelector('#nreset').onclick=()=>{N[kind]=T.template(kind);fill();note('คืนค่าแล้ว กดบันทึกข้อความเพื่อใช้งาน')};
-  box.querySelector('#nsave').onclick=async()=>{try{const r=await call('/notify','PUT',N);if(r.error)return note(r.error,1);await reload();note('บันทึกแล้ว')}catch(x){if(x!==0)note('บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง',1)}};
+  box.querySelector('#nsave').onclick=async()=>{try{
+    // แท็บที่ไม่ได้แก้ต้องใช้ค่าล่าสุด ไม่งั้นหน้าที่เปิดค้างจะทับของคนอื่น
+    await reload();for(const k in N)if(JSON.stringify(N[k])===JSON.stringify(O[k]))N[k]=T.template(k,D.settings.notify?.[k]);
+    const r=await call('/notify','PUT',N);if(r.error)return note(r.error,1);await reload();Object.assign(O,structuredClone(N));fill();note('บันทึกแล้ว')}catch(x){if(x!==0)note('บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง',1)}};
   fill();
 }
 </script></body></html>

@@ -19,7 +19,7 @@
 }
 *{box-sizing:border-box}
 [hidden]{display:none!important}
-html{background:var(--bg)}
+html{background:var(--bg);-webkit-tap-highlight-color:transparent}
 body{margin:0;min-height:100vh;color:var(--tx);font:400 15px/1.6 'IBM Plex Sans Thai',system-ui,sans-serif;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 h1,h2,h3{font-weight:500;line-height:1.4;margin:0 0 8px}
 h1{font-size:28px}h2{font-size:18px}h3{font-size:16px}
@@ -35,7 +35,7 @@ svg{width:18px;height:18px;display:block;flex:none}
 /* ---------- ปุ่ม ---------- */
 button,.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;max-width:100%;padding:8px 16px;border:1px solid transparent;border-radius:8px;background:var(--ac);color:#fff;font:inherit;font-weight:500;line-height:1.4;text-align:center;text-decoration:none;cursor:pointer;-webkit-tap-highlight-color:transparent;transition:background-color .14s var(--ease),border-color .14s var(--ease),transform .14s var(--ease)}
 button:hover:not(:disabled),.btn:hover{background:var(--ac-h)}
-button:active:not(:disabled),.btn:active{transform:scale(.98)}
+button:active:not(:disabled),.btn:active,.tabs a:active{transform:scale(.98)}
 button:disabled{opacity:.45;cursor:not-allowed}
 button.g,.btn.soft{background:var(--up);border-color:var(--line);color:var(--tx)}
 button.g:hover:not(:disabled),.btn.soft:hover{background:var(--up);border-color:var(--line2)}
